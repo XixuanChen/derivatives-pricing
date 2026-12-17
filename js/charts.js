@@ -318,7 +318,7 @@ const Charts = (() => {
     return { fill: 'rgb(' + rgb.join(',') + ')', text: luminance > 0.179 ? '#000' : '#fff' };
   };
   function surface(el, xx, yy, zz, angle = 0.57) {
-    const arr = zz.flat(),
+    const arr = zz.flat().filter(Number.isFinite),
       lo = Math.min(...arr),
       hi = Math.max(...arr);
     function draw() {
@@ -341,6 +341,9 @@ const Charts = (() => {
         );
       for (let j = 0; j < yy.length - 1; j++)
         for (let i = 0; i < xx.length - 1; i++) {
+          // Leave a gap wherever a tree could not be priced. Missing prices are not zero.
+          if (![zz[j][i], zz[j][i + 1], zz[j + 1][i], zz[j + 1][i + 1]].every(Number.isFinite))
+            continue;
           const points = [P(i, j), P(i + 1, j), P(i + 1, j + 1), P(i, j + 1)];
           const f = (zz[j][i] - lo) / (hi - lo || 1);
           const { fill } = shade(f);

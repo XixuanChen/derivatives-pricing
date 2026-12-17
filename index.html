@@ -17,7 +17,7 @@
       href="assets/fonts/inter-latin-wght-normal.woff2"
       crossorigin
     />
-    <link rel="stylesheet" href="style.css?v=3" />
+    <link rel="stylesheet" href="style.css?v=4" />
   </head>
   <body>
     <header>
@@ -29,8 +29,8 @@
         <button
           id="help"
           class="icon"
-          aria-label="Guide and conventions"
-          title="Guide and conventions"
+          aria-label="Dashboard guide"
+          title="Dashboard guide"
         ></button>
         <a
           class="icon"
@@ -64,7 +64,7 @@
         </footer>
       </main>
     </div>
-    <dialog id="dialog">
+    <dialog id="dialog" aria-labelledby="dialog-title">
       <form method="dialog">
         <button aria-label="Close dialog" class="icon" type="submit"></button>
       </form>
@@ -72,8 +72,10 @@
     </dialog>
     <div id="tip" hidden></div>
     <noscript>Enable JavaScript to use this dashboard.</noscript>
-    <script src="js/engine.js"></script>
-    <script src="js/charts.js?v=3"></script>
-    <script src="js/app.js?v=3"></script>
+    <script src="js/engine.js?v=4"></script>
+    <script src="js/scenarios.js?v=4"></script>
+    <script src="js/charts.js?v=4"></script>
+    <script src="js/guide.js?v=4"></script>
+    <script src="js/app.js?v=4"></script>
   </body>
 </html>

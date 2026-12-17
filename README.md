@@ -6,6 +6,12 @@ Compare option values, explore how volatility and maturity affect a position, an
 
 [![Options Desk showing three price estimates, a payoff profile, a convergence chart and the Greeks](assets/overview.png)](https://xixuanchen.github.io/derivatives-pricing/)
 
+## Explore the dashboard guide
+
+Select **?** in the upper right of any view. Each guide topic pairs a chart with a slider and a worked example. Try changing the barrier in **Monte Carlo** to $100. All six example paths start at $100, so every up-and-out contract knocks out immediately. In **Binomial tree**, move the starting spot to $95 and compare the early payoff with the value of waiting.
+
+The examples have their own inputs. **Go to** opens the corresponding dashboard view with your settings intact. Expand **Inputs, strategies & assumptions** for the reference, or use **Assumptions & methods** at the bottom of the dashboard.
+
 ## Try the benchmark
 
 Open **Overview** and select **Reset**. The default European call uses a $100 spot, $105 strike, 0.25 years, 20% annual volatility, a 1% continuously compounded risk-free rate and zero dividends. One long contract represents 100 units.
@@ -33,7 +39,9 @@ Change a number and press Enter or leave the field. To get a different simulatio
 
 **Explore strategies.** The long straddle buys a put and a call at the center strike. A strangle moves them out by one spacing on each side. The vertical buys at the input strike and sells a higher call or lower put. A butterfly buys both wings and sells two center options. Selecting Short reverses the package. P&L uses the supplied entry premium, or the selected model price if blank. It excludes financing, fees and any prior exercise.
 
-**Stress the position.** The heatmap and draggable surface vary spot and volatility. American surfaces use at most 120 steps. Path-dependent grids reuse common random numbers and up to 3,000 paths per cell. Sampling noise and the step cap can make a grid center differ from the main estimate. Cells show per-unit values for the long contract.
+**Check the strategy total.** Overview values the legs with Black–Scholes. The Binomial tree tab uses the same step count and factors for each leg and the package. Add the signed net values to check the package price, allowing for display rounding. The tree CSV labels both sets of prices.
+
+**Stress the position.** The heatmap and draggable surface vary spot and volatility. The outlined cell uses the exact input spot and volatility. American grids start with the smaller of the selected step count and 120. The grid can increase this count to 1,500 to keep risk-neutral probabilities valid across the volatility range. Unavailable cells appear as dashes, gaps in the surface and blank prices in CSV. Path-dependent grids share random draws and use up to 3,000 paths per cell. Differences in steps or sample size can move the center price away from the main estimate. The grid and CSV report the settings used. Cells show per-unit values for the long contract.
 
 **Size a hedge.** The hedging tab offsets position delta with shares, then uses a second European option on the same asset to offset gamma. It shows both fractional and rounded contract quantities. The local P&L chart keeps time and volatility fixed. For an American option, delta and gamma come from early tree levels. Gamma requires at least two steps. The dashboard omits path-dependent hedge ratios.
 
@@ -75,11 +83,11 @@ To serve the dashboard locally from the repository root, run `python -m http.ser
 ### Verify calculations
 
 ```bash
-node --test tests/engine.test.js
+node --test
 python -m unittest discover -s tests
 ```
 
-The tests cover price benchmarks, finite-difference Greeks, implied volatility, parity, node replication, exercise, simulated uncertainty, scenario repricing, exotic payoffs and hedge residuals.
+The tests cover price benchmarks, finite-difference Greeks, implied volatility, parity, node replication, exercise, simulated uncertainty, exotic payoffs and hedge residuals. Regression cases include exact barrier touches, tree leg totals, adaptive American grids, non-finite inputs and overflow.
 
 ## Further reading
 

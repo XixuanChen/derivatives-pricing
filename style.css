@@ -922,6 +922,187 @@ dialog .flex {
   margin-top: var(--gap);
 }
 
+/* The guide uses an independent, keyboard-adjustable example for each view. */
+dialog.guide {
+  width: min(868px, 95vw);
+  max-height: 92dvh;
+  overscroll-behavior: contain;
+  border: 1px solid #343434;
+  box-shadow: 0 16px 80px #0008;
+}
+dialog.guide form {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--panel);
+  border-radius: var(--control-radius);
+}
+.guide-nav {
+  display: grid;
+  grid-template-columns: repeat(6, auto);
+  gap: 4px;
+  clear: both;
+  background: var(--canvas);
+  padding: 4px;
+  border-radius: var(--control-radius);
+}
+.guide-nav button {
+  font-size: 13px;
+  color: var(--secondary);
+  padding: 8px 4px;
+  border-radius: 5px;
+}
+.guide-nav button:hover {
+  background: var(--hover);
+}
+.guide-nav button[aria-pressed='true'] {
+  color: var(--gold);
+  background: var(--selected);
+}
+.guide-lesson,
+.guide-reference {
+  display: grid;
+  grid-template-columns: 1.04fr 1fr;
+  gap: var(--gap) var(--pad);
+  align-items: center;
+}
+.guide-lesson {
+  padding: var(--pad) 0 var(--gap);
+  border-bottom: 1px solid var(--rule);
+}
+.guide-lesson > small {
+  grid-column: 1/-1;
+}
+.guide-demo {
+  padding: var(--gap);
+  background: #101010;
+  color: var(--secondary);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  font-size: 13px;
+}
+.guide-reading,
+.guide-demo label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.guide-reading strong {
+  font-size: 21px;
+  letter-spacing: -0.035em;
+  line-height: 28px;
+}
+.guide-demo svg {
+  width: 100%;
+  display: block;
+  margin: 10px 0;
+  font-size: 12px;
+  font-weight: 500;
+}
+.guide-note {
+  font-size: 12px;
+  line-height: 18px;
+  text-align: center;
+  color: #bfbfbf;
+}
+.guide-demo label {
+  border-top: 1px solid var(--rule);
+  padding-top: 12px;
+  margin-top: 12px;
+  color: var(--text);
+}
+.guide-demo output {
+  color: var(--gold);
+  font-weight: 550;
+}
+.guide-demo input[type='range'] {
+  display: block;
+  height: 30px;
+  margin: 2px 0 -4px;
+  padding: 0;
+  background: transparent;
+  accent-color: var(--gold);
+  cursor: pointer;
+}
+.guide-copy h3 {
+  margin: 0;
+  font-size: 19px;
+  letter-spacing: -0.03em;
+}
+.guide-copy ol {
+  list-style: none;
+  padding: 0;
+  margin: var(--gap) 0;
+  counter-reset: step;
+}
+.guide-copy li {
+  position: relative;
+  padding-left: 34px;
+  margin-bottom: 14px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--secondary);
+}
+.guide-copy li::before {
+  counter-increment: step;
+  content: counter(step);
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 22px;
+  line-height: 22px;
+  border-radius: 50%;
+  background: var(--selected);
+  color: var(--gold);
+  text-align: center;
+  font-weight: 550;
+  font-size: 12px;
+}
+.guide b {
+  color: var(--text);
+}
+.guide-copy .link {
+  color: var(--gold);
+  font-weight: 500;
+  font-size: 13px;
+}
+.guide summary {
+  padding: var(--gap) 0 0;
+}
+.guide-reference {
+  align-items: start;
+  gap: 0 var(--pad);
+}
+@media (max-width: 840px) {
+  .guide-nav {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+@media (max-width: 690px) {
+  .guide-lesson,
+  .guide-reference {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .guide-demo {
+    width: 100%;
+    max-width: 440px;
+    justify-self: center;
+  }
+}
+@media (max-width: 490px) {
+  .guide-nav button {
+    font-size: 12px;
+    white-space: normal;
+  }
+  .guide-nav svg {
+    display: none;
+  }
+  .guide-reading strong {
+    font-size: 18px;
+  }
+}
+
 /* Reflow the same grid as room for charts, inputs and labels narrows. */
 @media (max-width: 1360px) {
   :root {

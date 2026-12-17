@@ -465,6 +465,7 @@ function invalid(msg) {
 }
 function calculate(force = false) {
   if (!check()) return;
+  if (force && gridCache?.error) gridCache = null;
   if (L().some((l) => l[1] <= 0))
     return invalid('Every leg needs a positive strike. Reduce strike spacing.');
   if (!p.american && p.paired && p.paths % 2)
@@ -525,7 +526,7 @@ function calculate(force = false) {
           }
       }, 20);
     } else {
-      worker = new Worker('js/simulation.js');
+      worker = new Worker('js/simulation.js?v=4');
       worker.onmessage = (e) => done(e.data);
       worker.onerror = () =>
         done({ error: 'Simulation worker failed to load. Reload the page and try again.' });
@@ -604,13 +605,14 @@ function greeks() {
     ),
   );
 }
-function legsPanel() {
+function legsPanel(treePrices = false) {
   if (!strategy()) return '';
+  const parts = treePrices ? E.treeLegs(p) : b.parts;
   return panel(
     'Strategy legs',
     table(
       ['Side', 'Option', 'Strike', 'Unit price', 'Net value'],
-      b.parts.map((l) => [
+      parts.map((l) => [
         (l.n > 0 ? 'Buy ' : 'Sell ') + Math.abs(l.n),
         type(l.s),
         cash(l.k, 2),
@@ -618,6 +620,8 @@ function legsPanel() {
         cash(l.n * l.price),
       ]),
     ) + '<p>Legs describe one long package. A short position reverses each leg.</p>',
+    '',
+    treePrices ? 'Binomial tree · Same steps and factors as the lattice' : 'Black–Scholes',
   );
 }
 function payoffChart() {
@@ -986,7 +990,7 @@ function treeView() {
           num(t.prob, 7),
       ),
     ) +
-    legsPanel()
+    legsPanel(true)
   );
 }
 function pickNode(key) {
@@ -1409,6 +1413,39 @@ function blackScholes() {
     )
   );
 }
+// The main simulation and the sensitivity grid can finish in either order.
+let gridCache = null;
+function getGrid() {
+  const { position, contracts, multiplier, premium, ...inputs } = p;
+  const key = JSON.stringify(inputs);
+  if (gridCache?.key === key) return gridCache;
+  gridCache?.worker?.terminate();
+  const request = { key };
+  gridCache = request;
+  if (location.protocol === 'file:' || (!p.american && !isPath())) {
+    try {
+      request.result = Scenarios.grid(inputs);
+    } catch (e) {
+      request.error = e.message;
+    }
+  } else {
+    const task = new Worker('js/simulation.js?v=4');
+    request.worker = task;
+    const finish = ({ result, error }) => {
+      task.terminate();
+      if (gridCache !== request) return;
+      request.worker = null;
+      request.result = result;
+      request.error = error;
+      if (tab === 'risk' && valid) redraw();
+    };
+    task.onmessage = (event) => finish(event.data);
+    task.onerror = () => finish({ error: true });
+    task.postMessage({ type: 'grid', inputs });
+  }
+  return request;
+}
+
 function sensitivity() {
   if (p.american && p.manual)
     return panel(
@@ -1416,37 +1453,29 @@ function sensitivity() {
       '<p>Manual multipliers do not respond to volatility changes. Switch to a volatility-calibrated tree.</p>' +
         act('crr', 'Use CRR factors', 'button'),
     );
-  const n = p.american || isPath() ? 10 : 20;
-  const xs = axis(0.7 * p.spot, 1.3 * p.spot, n),
-    vs = axis(0.5 * p.vol, 1.5 * p.vol, n);
-  let coarse = false;
-  function value(spot, vol) {
-    if (!p.american) return E.bs({ ...p, spot, vol }).price;
-    try {
-      return E.tree({ ...p, spot, vol }, Math.min(p.steps, 120)).price;
-    } catch (e) {
-      coarse = true;
-      return NaN;
-    }
-  }
-  const pathCount = Math.min(p.paths, 3000);
-  const sims = isPath() ? vs.map((vol) => E.mc({ ...p, vol, paths: pathCount }, true, xs)) : null;
-  const matrix = sims ? sims.map((row) => row.means) : vs.map((v) => xs.map((x) => value(x, v)));
-  if (coarse)
+  const { result, error } = getGrid();
+  if (!result) {
+    $('#export').disabled = true;
     return panel(
       'Scenario grid',
-      '<p>At least one scenario violates the CRR no-arbitrage condition. Increase tree steps or adjust the input range.</p>',
+      error
+        ? '<p>Could not calculate scenarios. Check the inputs and select Recalculate to retry.</p>'
+        : '<p role="status">Calculating prices across spot and volatility…</p>',
     );
-  scenario = [xs, vs, matrix];
-  const data = matrix.flat(),
+  }
+  const { xs, vs, matrix, errors, paths, steps } = result;
+  const n = xs.length - 1,
+    mid = n / 2,
+    data = matrix.flat().filter(Number.isFinite),
     lo = Math.min(...data),
     hi = Math.max(...data),
-    mid = n / 2;
+    partial = data.length !== xs.length * vs.length;
+  scenario = [xs, vs, matrix];
   const sub =
-    (sims
-      ? 'Monte Carlo · ' + num(pathCount, 0) + ' shared paths per cell'
+    (errors
+      ? 'Monte Carlo · ' + num(paths, 0) + ' shared paths per cell'
       : p.american
-        ? 'American CRR · ' + Math.min(p.steps, 120) + ' steps'
+        ? 'American CRR · ' + num(steps, 0) + ' steps'
         : 'Black–Scholes') + ' · USD per long unit';
   const indices = Array.from({ length: 6 }, (_, i) => (i * n) / 5);
   indices.splice(3, 0, mid);
@@ -1461,8 +1490,10 @@ function sensitivity() {
       '</td>' +
       indices
         .map((i) => {
-          const v = matrix[j][i],
-            { fill, text } = C.shade((v - lo) / (hi - lo || 1));
+          const v = matrix[j][i];
+          if (!Number.isFinite(v))
+            return '<td title="Outside the valid tree range" aria-label="Unavailable">—</td>';
+          const { fill, text } = C.shade((v - lo) / (hi - lo || 1));
           return (
             '<td class="' +
             (i === mid && j === mid ? 'center' : '') +
@@ -1483,12 +1514,19 @@ function sensitivity() {
     panel(
       'Price heatmap',
       heat +
-        (sims
+        (errors
           ? '<p>Common random numbers across cells. Center standard error ' +
-            cash(sims[mid].errors[mid]) +
+            cash(errors[mid][mid]) +
             '. Maximum standard error ' +
-            cash(Math.max(...sims.flatMap((x) => x.errors))) +
+            cash(Math.max(...errors.flat())) +
             '. Estimates use up to 3,000 paths to keep the grid responsive. Small samples may miss rare events.</p>'
+          : '') +
+        (p.american && steps !== p.steps
+          ? '<p>The grid uses ' + num(steps, 0) + ' steps. The main tree uses ' +
+            num(p.steps, 0) + '. The grid normally uses at most 120 steps and adds more when needed for valid probabilities.</p>'
+          : '') +
+        (partial
+          ? '<p>Gaps mark scenarios outside the valid tree range. The grid supports up to 1,500 steps. Try a shorter maturity or adjust volatility.</p>'
           : '') +
         stats([
           ['Grid minimum', cash(lo)],
@@ -1500,7 +1538,9 @@ function sensitivity() {
     ) +
     panel(
       'Price surface',
-      '<div id="surface" tabindex="0" class="surface"></div>' +
+      (matrix.some((row, j) => j && row.some((v, i) => Number.isFinite(v) && Number.isFinite(matrix[j - 1][i])))
+        ? '<div id="surface" tabindex="0" class="surface"></div>'
+        : '<p>The surface needs at least two adjacent valid rows. See the heatmap for available prices.</p>') +
         stats([
           ['Spot', cash(xs[0], 2) + ' – ' + cash(xs[n], 2)],
           ['Volatility', pct(vs[0]) + ' – ' + pct(vs[n])],
@@ -1647,18 +1687,11 @@ function hedging() {
 }
 
 function modal(html) {
+  $('#dialog').classList.remove('guide');
   $('#inner').innerHTML = html;
+  $('#inner h2').id = 'dialog-title';
   $('#dialog').showModal();
-}
-function methods() {
-  modal(
-    '<h2>Using Options Desk</h2><p>Change a field and press Enter or move focus to update. Each option price is for one long unit. Position metrics include the direction, contracts and multiplier.</p>' +
-      '<h3>Market inputs</h3><p>Spot and strike use dollars. Time is in years. Rates and dividend yield are continuously compounded. Volatility is annualized. Manual inputs are always available. A ticker lookup replaces only spot and volatility.</p>' +
-      '<h3>Model selection</h3><p>Black–Scholes, CRR and risk-neutral simulation compare European vanilla options and multi-leg strategies. American options use the tree. Asian, barrier and fixed-strike lookback options use discrete Monte Carlo monitoring.</p>' +
-      '<h3>Strategy definitions</h3><p>Straddle pairs a call and put at K. Strangle buys a put at K − width and a call at K + width. Vertical buys at K and sells at K + width for calls or K − width for puts. Butterfly buys the two wings and sells twice the center. Short reverses every leg.</p>' +
-      '<h3>Simulation settings</h3><p>Set the seed for a reproducible sample. Antithetic sampling needs an even count. Each run is limited to 24 million simulated steps. The chart illustrates paths under risk-neutral assumptions, not forecasts.</p>' +
-      '<h3>Limitations</h3><p>Constant rates, yield and volatility. No taxes, slippage or transaction costs. Tree convergence may oscillate. A sample interval does not cover pricing-model risk. This tool is for education.</p>',
-  );
+  $('#dialog').scrollTop = 0;
 }
 function setupKey() {
   modal(
@@ -1773,15 +1806,21 @@ function download() {
   if (b) {
     b.parts.forEach((l) =>
       ['d1', 'd2', 'itm', 'delta', 'price'].forEach((k) =>
-        add(type(l.s) + ' ' + l.k, k, l[k], l.n + ' legs'),
+        add(type(l.s) + ' ' + l.k, k, l[k], 'Quantity ' + l.n + ' · Black-Scholes'),
       ),
     );
+    if (tab === 'tree' && t && strategy())
+      E.treeLegs(p).forEach((l) =>
+        add('Tree legs', type(l.s) + ' ' + l.k, l.price, 'Quantity ' + l.n + ' · Net ' + l.n * l.price),
+      );
     if (E.iv(p, p.premium) !== null) add('Black-Scholes', 'implied volatility', E.iv(p, p.premium));
   }
-  add('Position', 'value', units() * price());
+  add('Position', 'value', units() * price(), source());
   add('Position', 'quantity', units());
   if (scenario) {
     const [xs, vs, matrix] = scenario;
+    if (p.american) add('Grid settings', 'Tree steps', gridCache.result.steps);
+    if (isPath()) add('Grid settings', 'Paths per cell', gridCache.result.paths);
     vs.forEach((v, j) =>
       xs.forEach((s, i) => add('Sensitivity', s, matrix[j][i], 'Volatility ' + v)),
     );
@@ -1958,7 +1997,8 @@ $('nav').innerHTML = Object.entries(tabs)
 $('#help').innerHTML = icon('help');
 $('#dialog button').innerHTML = icon('close');
 $('#repo').innerHTML = icon('code');
-$('#help').onclick = $('#methods').onclick = methods;
+$('#help').onclick = () => Guide.open(tab, tabs, icon, false);
+$('#methods').onclick = () => Guide.open(tab, tabs, icon, true);
 $('#export').innerHTML = icon('download') + 'Export CSV';
 $('#export').onclick = download;
 $('#run').onclick = () => calculate(true);
