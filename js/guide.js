@@ -144,7 +144,7 @@ const Guide = (() => {
     overview: {
       title: 'Read a call’s profit and loss',
       steps: [
-        '<b>Start with the default call.</b> Spot is $100, strike is $105 and expiry is three months away. Reset restores these inputs.',
+        '<b>Start with the default call.</b> Spot is $100, strike is $105 and expiry is three months away. Use Reset, then Recalculate to return to these inputs.',
         '<b>Compare the prices.</b> Each model quotes one unit. The $2.1426 Black–Scholes price gives a $214.26 entry cost for 100 units.',
         '<b>Move the slider.</b> Below $105 the call pays nothing. Above $107.14 the payoff covers the premium and the position earns a profit.',
       ],
@@ -166,7 +166,7 @@ const Guide = (() => {
       steps: [
         '<b>Choose Barrier → Up & out.</b> These six paths start at $100 with seed 42 and 12 observations after today.',
         '<b>Lower the barrier to $100.</b> All six paths knock out immediately. A touch today or at any observation counts.',
-        '<b>Check the standard error.</b> Use more paths for pricing. Change the seed for a fresh sample. Recalculate repeats the current seed.',
+        '<b>Replay the paths.</b> Replay animates the same sample. For a new sample, change Seed and select Recalculate. Use the standard error to check precision.',
       ],
       metric: 'Paths knocked out', draw: paths,
       range: ['Up-and-out barrier', 100, 125, 1, 106, usd],
@@ -205,7 +205,8 @@ const Guide = (() => {
 
   const reference = `<div class="guide-reference">
     <section><h3>Pricing inputs</h3>
-      <p>Press Enter or leave a field to apply it. On small screens, open <b>Edit inputs</b>. Use dollars for spot and strike, years for maturity and annual percentages for volatility, rate and dividend yield. Enter 20 for 20%.</p>
+      <p>On small screens, open <b>Edit inputs</b>. Make your changes, then select <b>Recalculate</b> once. Results keep their previous values until then. <b>Discard changes</b> restores the last inputs.</p>
+      <p>Use dollars for spot and strike, years for maturity and annual percentages for volatility, rate and dividend yield. Enter 20 for 20%.</p>
       <p>A ticker lookup replaces spot and historical volatility only. Rates and yield compound continuously. Position value equals unit price × contracts × multiplier, with a negative sign for short positions.</p>
     </section>
     <section><h3>Which model applies?</h3>

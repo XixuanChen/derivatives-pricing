@@ -14,7 +14,7 @@ The examples have their own inputs. **Go to** opens the corresponding dashboard 
 
 ## Try the benchmark
 
-Open **Overview** and select **Reset**. The default European call uses a $100 spot, $105 strike, 0.25 years, 20% annual volatility, a 1% continuously compounded risk-free rate and zero dividends. One long contract represents 100 units.
+Open **Overview**. The dashboard calculates the default example on first load. To return to it later, choose **Reset** and then **Recalculate** if inputs have changed. The default European call uses a $100 spot, $105 strike, 0.25 years, 20% annual volatility, a 1% continuously compounded risk-free rate and zero dividends. One long contract represents 100 units.
 
 | Model | Default estimate per unit | What to inspect |
 | --- | ---: | --- |
@@ -22,7 +22,9 @@ Open **Overview** and select **Reset**. The default European call uses a $100 sp
 | Binomial tree | $2.150603 | Vary the 100 steps. Odd and even trees can approach the benchmark from different sides. |
 | Monte Carlo | $2.133669 | The browser uses 20,000 paths, 64 intervals, 10,000 independent antithetic pairs and seed 42. The estimated standard error is $0.028578. |
 
-Change a number and press Enter or leave the field. To get a different simulation sample, change **Seed**. Recalculate repeats the current seed. **Export CSV** includes the active contract, model estimates, position size and view-specific results.
+**Apply changes together.** Edit any number of pricing or hedge inputs, then select **Recalculate** once. Changed inputs have a gold outline. Until you apply them, the results show the previous calculation, even when you switch tabs. **Discard changes** restores those inputs. **Export CSV** is available once the inputs and results agree. View controls such as chart selectors and tree navigation still respond immediately.
+
+**Replay a simulation.** In **Monte Carlo**, select **Replay** to watch the same 36 sample paths unfold together. The step counter and vertical line track time. Select **Replay** again to restart. Playback uses the displayed results without running a new simulation or applying pending changes. To draw a new sample, change **Seed** and select **Recalculate**. With reduced motion enabled, playback starts only when requested.
 
 ## Choose a method
 
@@ -57,7 +59,7 @@ Change a number and press Enter or leave the field. To get a different simulatio
 
 Type **AAPL** and press Enter to request the latest available daily price and estimated 30-session historical volatility from [Twelve Data](https://twelvedata.com/docs). For other US tickers, use **Add API key** with your own provider key. Availability, delays and usage limits depend on the provider. All pricing features work with manual inputs.
 
-The browser reads 31 daily closing values, computes the sample standard deviation of 30 daily log returns and multiplies by √252. Check the displayed date and corporate actions. This is a historical volatility estimate. The market premium field drives the separate implied-volatility calculation. Lookup preserves the strike, rates and maturity. **Set strike to spot** provides a quick at-the-money scenario.
+The browser reads 31 daily closing values, computes the sample standard deviation of 30 daily log returns and multiplies by √252. Check the displayed date and corporate actions. This is a historical volatility estimate. The market premium field drives the separate implied-volatility calculation. Lookup fills spot and volatility while preserving the strike, rates and maturity. Optionally choose **Set strike to spot**, then select **Recalculate** to apply the new values.
 
 Only an explicit lookup contacts the data provider. The token goes directly to Twelve Data and is kept in tab memory. The app does not save it in the repository, persistent browser storage or CSV files.
 
@@ -88,6 +90,8 @@ python -m unittest discover -s tests
 ```
 
 The tests cover price benchmarks, finite-difference Greeks, implied volatility, parity, node replication, exercise, simulated uncertainty, exotic payoffs and hedge residuals. Regression cases include exact barrier touches, tree leg totals, adaptive American grids, non-finite inputs and overflow.
+
+Dashboard tests cover pending edits, validation, simulation reuse, late results and replay timing.
 
 ## Further reading
 

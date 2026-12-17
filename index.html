@@ -17,7 +17,7 @@
       href="assets/fonts/inter-latin-wght-normal.woff2"
       crossorigin
     />
-    <link rel="stylesheet" href="style.css?v=4" />
+    <link rel="stylesheet" href="style.css?v=5" />
   </head>
   <body>
     <header>
@@ -56,6 +56,10 @@
             ><button id="run" class="button primary">Recalculate</button>
           </div>
         </div>
+        <div id="pending" hidden>
+          <span role="status">Inputs changed. Select Recalculate to update the results.</span>
+          <button type="button" class="link" data-act="discard">Discard changes</button>
+        </div>
         <div id="message" role="status"></div>
         <section id="view" aria-label="Model results"></section>
         <footer>
@@ -74,8 +78,8 @@
     <noscript>Enable JavaScript to use this dashboard.</noscript>
     <script src="js/engine.js?v=4"></script>
     <script src="js/scenarios.js?v=4"></script>
-    <script src="js/charts.js?v=4"></script>
-    <script src="js/guide.js?v=4"></script>
-    <script src="js/app.js?v=4"></script>
+    <script src="js/charts.js?v=5"></script>
+    <script src="js/guide.js?v=5"></script>
+    <script src="js/app.js?v=5"></script>
   </body>
 </html>

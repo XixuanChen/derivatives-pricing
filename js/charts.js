@@ -67,7 +67,24 @@ const Charts = (() => {
       '<div class="chart" id="plot' + id + '" role="img" aria-label="' + opt.x + ' chart"></div>'
     );
   }
-  function paint({ series, opt }, id) {
+  function replay({ automatic = false } = {}) {
+    const plot = pending.find((item) => item.seek);
+    if (!plot || (automatic && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches))
+      return false;
+    if (plot.frame != null) cancelAnimationFrame(plot.frame);
+    plot.seek(0);
+    let start;
+    function advance(now) {
+      start ??= now;
+      const progress = Math.min(1, (now - start) / 3000);
+      plot.seek(progress);
+      plot.frame = progress < 1 ? requestAnimationFrame(advance) : null;
+    }
+    plot.frame = requestAnimationFrame(advance);
+    return true;
+  }
+  function paint(plot, id) {
+    const { series, opt } = plot;
     const box = document.getElementById('plot' + id);
     if (!box || !box.clientWidth) return;
     const W = Math.max(200, box.clientWidth),
@@ -98,7 +115,7 @@ const Charts = (() => {
     const yt = ticks(ymin, ymax, 5),
       xt = ticks(xmin, xmax, Math.max(2, W / 74));
     const L = Math.max(34, ...yt.map((v) => axis(v).length * 7.1 + 11)),
-      T = 16,
+      T = opt.animate ? 22 : 16,
       R = W - 18,
       B = H - 30;
     const x = (a) => L + ((a - xmin) * (R - L)) / (xmax - xmin),
@@ -118,6 +135,12 @@ const Charts = (() => {
           line(x(v), T + 10, x(v), B, col, '4 5') +
           label(Math.max(L + 30, Math.min(R - 25, x(v))), T, s, 'middle', col);
       }
+    // One clip advances every sample path to the same time, regardless of its length.
+    let fixedLines = '';
+    if (opt.animate)
+      html +=
+        `<defs><clipPath id="reveal${id}"><rect width="${W}" height="${H}"/></clipPath></defs>` +
+        `<g class="sample-paths" clip-path="url(#reveal${id})">`;
     series.forEach((s, j) => {
       const points = s.data.filter((a) => a.every(Number.isFinite));
       if (!points.length) return;
@@ -199,9 +222,7 @@ const Charts = (() => {
           s.negativeColor +
           '"/></linearGradient></defs>';
       const stroke = s.negativeColor ? 'url(#sign' + id + ')' : s.color;
-      const animate =
-        opt.animate && !s.dash && !matchMedia('(prefers-reduced-motion: reduce)').matches;
-      html +=
+      const path =
         '<path d="' +
         d +
         '" stroke="' +
@@ -212,13 +233,9 @@ const Charts = (() => {
         (s.opacity || 1) +
         '" fill="none" ' +
         (s.dash === 'dot' ? 'stroke-dasharray="1 5"' : s.dash ? 'stroke-dasharray="6 5"' : '') +
-        ' ' +
-        (animate ? 'pathLength="1" stroke-dasharray="1"' : '') +
-        '>' +
-        (animate
-          ? '<animate attributeName="stroke-dashoffset" values="1;0" dur="1.25s" repeatCount="1"/>'
-          : '') +
-        '</path>';
+        '/>';
+      if (opt.animate && s.dash) fixedLines += path;
+      else html += path;
       if (s.points || pos.length === 1)
         for (const [a, b] of pos)
           html +=
@@ -230,13 +247,42 @@ const Charts = (() => {
             s.color +
             '" stroke="#191919" stroke-width="1.1"/>';
     });
+    if (opt.animate)
+      html +=
+        `</g>${fixedLines}<g class="playhead" visibility="hidden" pointer-events="none" fill="#f5f5f5">` +
+        `<g><line y1="${T}" y2="${B}" stroke="#f5f5f5" stroke-width="1.5"/>` +
+        `<path d="M-4 ${T - 1}h8l-4 5z"/></g>` +
+        `<text x="${R}" y="13" text-anchor="end" font-size="11.5"></text></g>`;
     box.innerHTML = html + '<g class="cross"></g></svg>';
     const cross = box.querySelector('.cross');
+    if (opt.animate) {
+      const clip = box.querySelector('clipPath rect');
+      const head = box.querySelector('.playhead');
+      const cursor = head.querySelector('g');
+      const step = head.querySelector('text');
+      plot.seek = (progress) => {
+        plot.progress = progress;
+        if (progress === 0) {
+          cross.innerHTML = '';
+          hide();
+        }
+        const edge = L + progress * (R - L);
+        clip.setAttribute('width', progress === 1 ? W : edge);
+        head.setAttribute('visibility', progress === 1 ? 'hidden' : 'visible');
+        if (progress < 1) {
+          cursor.setAttribute('transform', `translate(${edge} 0)`);
+          step.textContent = `Step ${Math.floor(xmin + progress * (xmax - xmin))} / ${xmax}`;
+        }
+      };
+      // A resize replaces the SVG. Continue at the current point in the same replay.
+      plot.seek(plot.progress ?? 1);
+    }
     box.onpointerleave = () => {
       cross.innerHTML = '';
       hide();
     };
     box.onpointermove = (e) => {
+      if (plot.progress < 1) return;
       const mx = e.clientX - box.getBoundingClientRect().left;
       if (mx < L - 6 || mx > R + 7) {
         box.onpointerleave();
@@ -414,8 +460,10 @@ const Charts = (() => {
   return {
     shade,
     chart,
+    replay,
     surface,
     clear() {
+      for (const plot of pending) if (plot.frame != null) cancelAnimationFrame(plot.frame);
       pending = [];
       hide();
     },

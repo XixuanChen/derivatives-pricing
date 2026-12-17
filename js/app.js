@@ -55,7 +55,6 @@ const names = {
   butterfly: 'Butterfly',
 };
 const strategy = () => ['strangle', 'straddle', 'vertical', 'butterfly'].includes(p.product);
-const withWidth = () => ['strangle', 'vertical', 'butterfly'].includes(p.product);
 const pct = (x, d = 2) => num(x * 100, d) + '%';
 const num = (x, d = 4) =>
   !Number.isFinite(x)
@@ -159,17 +158,14 @@ const goto = (t, text) => '<a class="link" href="#' + t + '">' + text + icon('ar
 const act = (k, t, cl = 'link') =>
   '<button class="' + cl + '" data-act="' + k + '">' + t + '</button>';
 const source = () => (isPath() ? 'Monte Carlo' : p.american ? 'Binomial tree' : 'Black–Scholes');
+const hedgeDefaults = { hStrike: 100, hTime: 0.5, hVol: 0.2, hSide: 1, hMultiplier: 100 };
 function initialUI() {
   return {
     pay: 'pnl',
     conv: 'tree',
     node: 'both',
     sensitivity: 'price',
-    hStrike: 100,
-    hTime: 0.5,
-    hVol: 0.2,
-    hSide: 1,
-    hMultiplier: 100,
+    ...hedgeDefaults,
     greek: 'unit',
     start: 0,
     center: 0,
@@ -177,6 +173,9 @@ function initialUI() {
 }
 let p = { ...E.base },
   ui = initialUI(),
+  draft = { ...p, ...hedgeDefaults },
+  draftQuote = '',
+  inputError = '',
   tab = 'overview',
   b = null,
   t = null,
@@ -194,6 +193,10 @@ let p = { ...E.base },
   valid = true,
   treeData = null,
   scenario = null;
+// Keep incomplete numeric entries through sidebar rebuilds without sending them to the engines.
+const edits = new Map();
+const applied = (k) => (k in p ? p : ui)[k];
+const changed = (k) => k in draft && (draft[k] !== applied(k) || !!edits.get(k)?.error);
 const meta = {
   spot: ['Spot price', 0.001, 1000000, '$'],
   strike: ['Strike price', 0.001, 1000000, '$'],
@@ -221,7 +224,7 @@ const integer = ['steps', 'paths', 'seed', 'dates', 'contracts', 'multiplier', '
 function field(k, custom = '', cl = '') {
   const [label, lo, hi, s] = meta[k],
     scale = s === '%' ? 100 : 1,
-    v = (k in p ? p : ui)[k];
+    v = draft[k];
   return (
     '<label class="field ' +
     cl +
@@ -247,7 +250,7 @@ function field(k, custom = '', cl = '') {
   );
 }
 function seg(k, options, compact = false) {
-  const value = (k in p ? p : ui)[k];
+  const value = (k in draft ? draft : ui)[k];
   return (
     '<div class="seg ' +
     (compact ? 'compact' : '') +
@@ -286,7 +289,7 @@ function select(k, values, label = '') {
           '<option value="' +
           v +
           '" ' +
-          ((k in p ? p : ui)[k] === v ? 'selected' : '') +
+          ((k in draft ? draft : ui)[k] === v ? 'selected' : '') +
           '>' +
           t +
           '</option>',
@@ -303,6 +306,8 @@ function inputs(html) {
 }
 function sidebar() {
   const box = $('#sidebar');
+  const exotic = E.exotic(draft),
+    width = ['strangle', 'vertical', 'butterfly'].includes(draft.product);
   box.innerHTML =
     '<div class="top"><h2>' +
     icon('inputs') +
@@ -318,25 +323,25 @@ function sidebar() {
     '</div>' +
     group('Contract', act('atm', 'Set strike to spot')) +
     select('product', names, 'Product') +
-    (!['straddle', 'strangle'].includes(p.product)
+    (!['straddle', 'strangle'].includes(draft.product)
       ? seg('side', [
           [1, 'Call'],
           [-1, 'Put'],
         ])
       : '') +
-    (p.product === 'vanilla'
+    (draft.product === 'vanilla'
       ? seg('american', [
           [false, 'European'],
           [true, 'American'],
         ])
       : '<div class="side-note">European exercise · ' +
-        (isPath() ? 'Discrete observations' : 'Shared expiry') +
+        (exotic ? 'Discrete observations' : 'Shared expiry') +
         '</div>') +
     inputs(
       field('spot') +
-        field('strike', withWidth() && p.product !== 'vertical' ? 'Center strike' : '') +
-        (withWidth() ? field('width', '', 'full') : '') +
-        (p.product === 'barrier'
+        field('strike', width && draft.product !== 'vertical' ? 'Center strike' : '') +
+        (width ? field('width', '', 'full') : '') +
+        (draft.product === 'barrier'
           ? field('barrier') +
             '<label class="field"><b>Barrier type</b>' +
             select('knock', {
@@ -362,28 +367,28 @@ function sidebar() {
     ) +
     group('Model settings') +
     inputs(
-      (isPath() ? '' : field('steps')) +
-        (p.american
+      (exotic ? '' : field('steps')) +
+        (draft.american
           ? ''
           : field('paths') +
             field(
               'dates',
-              p.product === 'asian' ? 'Averaging dates' : isPath() ? 'Observations' : 'Time steps',
+              draft.product === 'asian' ? 'Averaging dates' : exotic ? 'Observations' : 'Time steps',
             ) +
             field('seed')),
     ) +
-    (!isPath()
+    (!exotic
       ? '<div class="side-note">Tree calibration</div>' +
         seg('manual', [
           [false, 'CRR'],
           [true, 'Manual u, d'],
         ]) +
-        (p.manual
+        (draft.manual
           ? inputs(field('up') + field('down')) +
             '<p class="side-note">Manual factors apply to each step. Volatility sets the other models.</p>'
           : '')
       : '') +
-    (!p.american
+    (!draft.american
       ? '<div class="side-note">Monte Carlo sampling</div>' +
         seg('paired', [
           [true, 'Antithetic'],
@@ -393,14 +398,48 @@ function sidebar() {
     '</div>';
   $('[data-act="mobile"]').setAttribute('aria-expanded', String(box.classList.contains('open')));
   $('#quote input').value = ticker;
-  $('#feed').textContent = quoted;
+  $('#feed').textContent = draftQuote;
   $('#quote').onsubmit = lookup;
+  for (const [key, edit] of edits) {
+    if (!(key in p)) continue;
+    const field = $('#in-' + key);
+    if (field) field.value = edit.value;
+    else if (edit.error) edits.delete(key);
+  }
+  updateControls();
 }
-function message(text, error = false) {
-  $('#message').className = error ? 'error' : '';
-  $('#message').textContent = text;
+function hasEdits() {
+  return draftQuote !== quoted || Object.keys(draft).some(changed);
 }
-function redraw() {
+function updateControls() {
+  const pending = hasEdits();
+  const gridNeeded = tab === 'risk' && !(p.american && p.manual);
+  const retry = !valid || (gridNeeded && gridCache?.error);
+  $('#pending').hidden = !pending;
+  $('#run').disabled = !pending && !retry;
+  $('#run').title = pending || retry ? 'Apply pricing inputs' : 'Edit an input to recalculate';
+  const label = busy && !pending ? 'Simulating…' : 'Recalculate';
+  if ($('#run').textContent !== label) $('#run').innerHTML = icon('run') + label;
+  $('#export').disabled = pending || !valid || busy || (gridNeeded && !scenario);
+  $('#message').textContent = inputError || warning;
+  $('#message').className = inputError || warning ? 'error' : '';
+  for (const el of $$('[data-field]'))
+    el.classList.toggle('edited', changed(el.dataset.field));
+  for (const el of $$('.seg[aria-label]'))
+    el.classList.toggle('edited', changed(el.getAttribute('aria-label')));
+}
+function updateHedgeControls() {
+  for (const k of Object.keys(hedgeDefaults)) {
+    const input = $('#in-' + k);
+    if (input) input.value = edits.get(k)?.value ?? +(draft[k] * (k === 'hVol' ? 100 : 1)).toFixed(8);
+  }
+  for (const el of $$('[data-set="hSide"]')) {
+    const selected = Number(el.dataset.v) === draft.hSide;
+    el.classList.toggle('active', selected);
+    el.setAttribute('aria-pressed', String(selected));
+  }
+}
+function redraw(playPaths = false) {
   $('#context').textContent =
     (p.american ? 'American' : 'European') +
     ' ' +
@@ -415,13 +454,13 @@ function redraw() {
     tab === 'overview'
       ? 'Pricing overview'
       : { risk: 'Sensitivity analysis', hedge: 'Hedge calculator' }[tab] || tabs[tab];
-  $('#run').innerHTML = icon('run') + (busy ? 'Simulating…' : 'Recalculate');
-  $('#export').disabled = !valid || busy;
+  // Always render the last submitted inputs, even if another edit is in progress.
   C.clear();
   treeData = null;
   scenario = null;
   if (!valid) {
     $('#view').innerHTML = '';
+    updateControls();
     return;
   }
   const content = {
@@ -434,10 +473,14 @@ function redraw() {
   }[tab]();
   $('#view').innerHTML = content;
   C.render();
+  if (playPaths && m && (tab === 'mc' || (tab === 'overview' && isPath())))
+    C.replay({ automatic: true });
+  if (tab === 'hedge') updateHedgeControls();
+  updateControls();
   if (treeData) pickNode(treeData.selected);
   if (scenario && $('#surface')) C.surface($('#surface'), ...scenario);
 }
-function switchTab() {
+function switchTab(initial = false) {
   const k = location.hash.slice(1);
   tab = Object.hasOwn(tabs, k) ? k : 'overview';
   document.querySelectorAll('nav a').forEach((a) => {
@@ -449,7 +492,8 @@ function switchTab() {
     ui.start = 0;
     ui.center = 0;
   }
-  redraw();
+  if (initial) calculate();
+  else redraw(true);
 }
 function stop() {
   job++;
@@ -457,35 +501,49 @@ function stop() {
   worker = null;
   busy = false;
 }
-function invalid(msg) {
-  stop();
-  valid = false;
-  message(msg, true);
-  redraw();
+function rejectDraft(msg) {
+  inputError = msg;
+  updateControls();
 }
-function calculate(force = false) {
-  if (!check()) return;
-  if (force && gridCache?.error) gridCache = null;
-  if (L().some((l) => l[1] <= 0))
-    return invalid('Every leg needs a positive strike. Reduce strike spacing.');
-  if (!p.american && p.paired && p.paths % 2)
-    return invalid('Antithetic sampling needs an even number of paths.');
-  if (!p.american && p.paths * p.dates > 24000000)
-    return invalid('Limit each run to 24 million path steps. Reduce paths or observation count.');
-  stop();
-  valid = true;
-  warning = '';
-  t = b = risk = null;
-  if (!isPath()) {
-    try {
-      t = E.tree(p);
-      if (p.american) risk = E.treeRisk(p);
-    } catch (e) {
-      if (p.american) return invalid(e.message);
-      warning = e.message;
-    }
-    if (!p.american) risk = b = E.bs(p);
+function calculate() {
+  // Validate the whole submission before changing any applied value or cancelling a job.
+  for (const [key, edit] of edits) {
+    if (!edit.error) continue;
+    if (key in p && $('#controls').offsetWidth === 0) actions.mobile();
+    const el = $('#in-' + key);
+    if (el) el.focus();
+    return rejectDraft(edit.error + (el ? '' : ' Check the Hedging tab.'));
   }
+  const next = Object.fromEntries(Object.keys(E.base).map((k) => [k, draft[k]]));
+  if (E.legs(next).some((l) => l[1] <= 0))
+    return rejectDraft('Every leg needs a positive strike. Reduce strike spacing.');
+  if (!next.american && next.paired && next.paths % 2)
+    return rejectDraft('Antithetic sampling needs an even number of paths.');
+  if (!next.american && next.paths * next.dates > 24000000)
+    return rejectDraft('Limit each run to 24 million path steps. Reduce paths or observation count.');
+  let nextTree = null, nextBS = null, nextRisk = null, treeWarning = '';
+  if (!E.exotic(next)) {
+    try {
+      nextTree = E.tree(next);
+      if (next.american) nextRisk = E.treeRisk(next);
+    } catch (e) {
+      if (next.american) return rejectDraft(e.message);
+      treeWarning = e.message;
+    }
+    if (!next.american) nextRisk = nextBS = E.bs(next);
+  }
+  if (next.steps !== p.steps) ui.start = ui.center = 0;
+  if (next.american !== p.american || next.product !== p.product) ui.conv = 'tree';
+  if (gridCache?.error) gridCache = null;
+  for (const key of Object.keys(hedgeDefaults)) ui[key] = draft[key];
+  quoted = draftQuote;
+  p = next;
+  t = nextTree;
+  b = nextBS;
+  risk = nextRisk;
+  inputError = '';
+  warning = treeWarning;
+  valid = true;
   const key = JSON.stringify([
     p.product,
     p.side,
@@ -503,24 +561,33 @@ function calculate(force = false) {
     p.dates,
     p.paired,
   ]);
-  const run = !p.american && (force || !m || lastKey !== key);
-  if (p.american || run) m = null;
+  const run = !p.american && (key !== lastKey || (!busy && !m));
+  if (p.american || run) {
+    stop();
+    m = null;
+  }
   if (run) {
     const my = job;
+    lastKey = key;
     busy = true;
     const done = (data) => {
       if (my !== job) return;
       stop();
-      if (data.error) return invalid(data.error);
-      lastKey = key;
-      m = data.result;
-      redraw();
+      if (data.error) {
+        valid = false;
+        warning = data.error;
+      } else {
+        m = data.result;
+      }
+      // Other views do not display Monte Carlo results. Preserve their focus and charts.
+      if (!valid || tab === 'mc' || tab === 'overview') redraw(true);
+      else updateControls();
     };
     if (location.protocol === 'file:') {
       setTimeout(() => {
         if (my === job)
           try {
-            done({ result: E.mc(p) });
+            done({ result: E.mc(next) });
           } catch (e) {
             done({ error: e.message });
           }
@@ -533,28 +600,8 @@ function calculate(force = false) {
       worker.postMessage(p);
     }
   }
-  message(warning, !!warning);
   redraw();
 }
-function check() {
-  for (const el of $$('input[data-field]')) {
-    if (!el.validity.valid) {
-      invalid(
-        meta[el.dataset.field][0] +
-          ' must be ' +
-          (el.step === '1' ? 'a whole number ' : '') +
-          'between ' +
-          el.min +
-          ' and ' +
-          el.max +
-          '.',
-      );
-      return false;
-    }
-  }
-  return true;
-}
-
 const price = () => risk?.price ?? m?.price;
 const entry = () => p.premium ?? price();
 function posStats() {
@@ -1120,7 +1167,7 @@ function monte(summary = false) {
     ]) +
       chart(lines, { x: 'Step', animate: true }) +
       posStats(),
-    act('rerun', icon('play') + 'Replay', 'button small'),
+    act('replay', icon('play') + 'Replay', 'button small'),
     obs,
   );
   const ss = [series('Running price', simulation, m.trace, { fill: true })];
@@ -1209,7 +1256,7 @@ function monte(summary = false) {
             num(m.se, 6) +
             (m.se ? '\n95% interval ≈ ' + num(m.price, 6) + ' ± 1.96 × ' + num(m.se, 6) : ''),
         ) +
-        '<p>Antithetic sampling averages paths generated by Z and −Z before computing the standard error. The interval describes sampling uncertainty only. A rare payoff may be missed entirely. The paths chart displays 36 paths, with four available on hover.</p>',
+        '<p>Antithetic sampling averages paths generated by Z and −Z before computing the standard error. The interval describes sampling uncertainty only. A rare payoff may be missed entirely. Replay animates the same 36 sample paths. Hover after playback to inspect four of them. For new paths, change Seed and select Recalculate.</p>',
     ) +
     (summary
       ? details(
@@ -1748,19 +1795,21 @@ async function lookup(event) {
       (252 * returns.reduce((s, r) => s + (r - mean) ** 2, 0)) / (returns.length - 1),
     );
     if (!(vol >= 0.0001 && vol <= 5 && closes[0] >= 0.001 && closes[0] <= 1e6)) throw Error();
-    p.spot = closes[0];
-    p.vol = +vol.toFixed(8);
-    quoted =
+    draft.spot = closes[0];
+    draft.vol = +vol.toFixed(8);
+    edits.delete('spot');
+    edits.delete('vol');
+    draftQuote =
       symbol +
       ' · ' +
       data.values[0].datetime +
       ' · Daily close & 30-session volatility · Twelve Data. Strike unchanged.';
+    inputError = '';
     sidebar();
-    calculate();
   } catch (err) {
     showMsg(
       'Quote unavailable. Check symbol, plan, rate limit or connection. Inputs unchanged. ' +
-        quoted,
+        draftQuote,
     );
   } finally {
     clearTimeout(timeout);
@@ -1846,20 +1895,31 @@ function download() {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
+function replaceDraft(values, source, symbol) {
+  quoteJob++;
+  draft = values;
+  draftQuote = source;
+  ticker = symbol;
+  inputError = '';
+  edits.clear();
+  updateHedgeControls();
+  sidebar();
+}
+
 const actions = {
   reset() {
-    stop();
-    quoteJob++;
-    p = { ...E.base };
-    ui = initialUI();
-    quoted = ticker = '';
-    sidebar();
-    calculate(true);
+    replaceDraft({ ...E.base, ...hedgeDefaults }, '', '');
+  },
+  discard() {
+    const hedge = Object.fromEntries(Object.keys(hedgeDefaults).map((k) => [k, ui[k]]));
+    replaceDraft({ ...p, ...hedge }, quoted, quoted.split(' · ')[0]);
   },
   atm() {
-    p.strike = p.spot;
+    if (edits.get('spot')?.error) return rejectDraft(edits.get('spot').error);
+    draft.strike = draft.spot;
+    edits.delete('strike');
+    inputError = '';
     sidebar();
-    calculate();
   },
   mobile() {
     const open = $('#sidebar').classList.toggle('open');
@@ -1881,19 +1941,16 @@ const actions = {
     $('#dialog').close();
     sidebar();
   },
-  rerun() {
-    redraw();
+  replay() {
+    C.replay();
   },
   crr() {
-    p.manual = false;
+    draft.manual = false;
+    inputError = '';
     sidebar();
-    calculate();
   },
   vanilla() {
-    p.product = 'vanilla';
-    p.american = false;
-    sidebar();
-    calculate();
+    setProduct('vanilla');
   },
   earlier() {
     ui.start = Math.max(0, ui.start - 5);
@@ -1906,48 +1963,58 @@ const actions = {
     redraw();
   },
 };
-function commitField(el) {
-  const k = el.dataset.field;
-  if (!k) return;
-  const e = meta[k],
-    target = k in p ? p : ui;
-  if (e && !el.validity.valid) {
-    const msg =
-      e[0] +
-      ' must be ' +
-      (integer.includes(k) ? 'a whole number ' : '') +
-      'between ' +
-      el.min +
-      ' and ' +
-      el.max +
-      '.';
-    if (target === ui) {
-      el.reportValidity();
-      el.value = target[k] * (e[3] === '%' ? 100 : 1);
-      return;
-    }
-    return invalid(msg);
-  }
-  if (e) target[k] = el.value === '' ? null : el.valueAsNumber / (e[3] === '%' ? 100 : 1);
-  else target[k] = el.value;
-  if (k === 'spot' || k === 'vol') {
-    quoted = '';
+function setProduct(product) {
+  draft.product = product;
+  draft.american = false;
+  draft.premium = null;
+  edits.delete('premium');
+  inputError = '';
+  sidebar();
+}
+
+function editNumber(el) {
+  const key = el.dataset.field;
+  const [label, , , unit] = meta[key];
+  const kind = integer.includes(key) ? 'a whole number ' : '';
+  const error = el.validity.valid
+    ? ''
+    : `${label} must be ${kind}between ${el.min} and ${el.max}.`;
+  edits.set(key, { value: el.value, error });
+  draft[key] = error
+    ? applied(key)
+    : el.value === '' ? null : el.valueAsNumber / (unit === '%' ? 100 : 1);
+  if (key === 'spot' || key === 'vol') {
+    draftQuote = '';
     quoteJob++;
     $('#feed').textContent = 'Manual inputs';
   }
-  if (k === 'steps') ui.start = ui.center = 0;
-  if (k === 'product') {
-    p.american = false;
-    p.premium = null;
-    ui.conv = 'tree';
-    sidebar();
-  }
-  if (target === ui) redraw();
-  else calculate();
+  inputError = '';
+  updateControls();
 }
+
+document.addEventListener('input', (ev) => {
+  const el = ev.target;
+  if (el.type === 'number' && el.dataset.field) editNumber(el);
+  if (el.matches('#quote input')) {
+    quoteJob++;
+    ticker = el.value;
+    $('#feed').textContent = draftQuote;
+  }
+});
 document.addEventListener('change', (ev) => {
   const el = ev.target;
-  if (el.dataset.field) commitField(el);
+  const key = el.dataset.field;
+  if (key === 'product') return setProduct(el.value);
+  if (key && el.type !== 'number') {
+    if (key in draft) {
+      draft[key] = el.value;
+      inputError = '';
+      updateControls();
+    } else {
+      ui[key] = el.value;
+      redraw();
+    }
+  }
   if (el.id === 'start' || el.id === 'center') {
     if (!el.validity.valid || !el.value) {
       el.value = ui[el.id];
@@ -1977,19 +2044,20 @@ document.addEventListener('click', (ev) => {
     actions[act]();
     return;
   }
-  const model = set in p,
-    target = model ? p : ui;
+  const target = set in draft ? draft : ui;
   target[set] =
     typeof target[set] === 'boolean'
       ? v === 'true'
       : typeof target[set] === 'number'
         ? Number(v)
         : v;
-  if (model) {
-    if (set === 'american') ui.conv = 'tree';
-    sidebar();
-    calculate();
-  } else redraw();
+  if (target === ui) return redraw();
+  inputError = '';
+  if (set in p) sidebar();
+  else {
+    updateHedgeControls();
+    updateControls();
+  }
 });
 $('nav').innerHTML = Object.entries(tabs)
   .map(([k, name]) => '<a href="#' + k + '">' + icon(k) + name + '</a>')
@@ -2001,12 +2069,10 @@ $('#help').onclick = () => Guide.open(tab, tabs, icon, false);
 $('#methods').onclick = () => Guide.open(tab, tabs, icon, true);
 $('#export').innerHTML = icon('download') + 'Export CSV';
 $('#export').onclick = download;
-$('#run').onclick = () => calculate(true);
+$('#run').onclick = () => calculate();
 window.addEventListener('hashchange', () => {
   switchTab();
   window.scrollTo(0, 0);
 });
-tab = Object.hasOwn(tabs, location.hash.slice(1)) ? location.hash.slice(1) : 'overview';
 sidebar();
-calculate();
-switchTab();
+switchTab(true);
