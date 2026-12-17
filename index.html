@@ -3,19 +3,26 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#101215" />
+    <meta name="theme-color" content="#0d0d0d" />
     <meta
       name="description"
       content="Compare option prices, inspect binomial trees, simulate paths and explore hedge exposures. All calculations run locally."
     />
     <title>Options Desk · Derivatives pricing</title>
-    <link rel="icon" href="assets/mark.svg" />
-    <link rel="stylesheet" href="style.css" />
+    <link rel="icon" href="assets/mark.svg?v=2" />
+    <link
+      rel="preload"
+      as="font"
+      type="font/woff2"
+      href="assets/fonts/inter-latin-wght-normal.woff2"
+      crossorigin
+    />
+    <link rel="stylesheet" href="style.css?v=2" />
   </head>
   <body>
     <header>
       <a class="brand" href="#overview"
-        ><img src="assets/mark.svg" width="32" height="32" alt="" />Options<span>Desk</span></a
+        ><img src="assets/mark.svg?v=2" width="32" height="32" alt="" />Options Desk</a
       >
       <nav aria-label="Pricing views"></nav>
       <div class="tools">
@@ -41,8 +48,8 @@
       <main>
         <div class="pagehead">
           <div>
-            <div class="eyebrow" id="context"></div>
             <h1></h1>
+            <p id="context"></p>
           </div>
           <div class="actions">
             <button class="button" id="export">Export CSV</button
@@ -52,21 +59,21 @@
         <div id="message" role="status"></div>
         <section id="view" aria-label="Model results"></section>
         <footer>
-          <span>Educational model estimates · USD · No trade execution</span
+          <span>Estimates in USD · For education only</span
           ><button class="link" id="methods">Assumptions &amp; methods</button>
         </footer>
       </main>
     </div>
     <dialog id="dialog">
       <form method="dialog">
-        <button aria-label="Close dialog" class="icon" type="submit">×</button>
+        <button aria-label="Close dialog" class="icon" type="submit"></button>
       </form>
       <div id="inner"></div>
     </dialog>
     <div id="tip" hidden></div>
-    <noscript>Enable JavaScript to use this pricing terminal.</noscript>
+    <noscript>Enable JavaScript to use this dashboard.</noscript>
     <script src="js/engine.js"></script>
-    <script src="js/charts.js"></script>
-    <script src="js/app.js"></script>
+    <script src="js/charts.js?v=2"></script>
+    <script src="js/app.js?v=2"></script>
   </body>
 </html>

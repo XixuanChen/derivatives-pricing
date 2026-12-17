@@ -1,10 +1,9 @@
 'use strict';
 const Charts = (() => {
-  const green = '#48d6ac',
-    sky = '#66afff',
-    amber = '#ffb547',
-    red = '#ff797c',
-    violet = '#b49afb';
+  const ink = '#f5f5f5',
+    soft = '#d4d4d4',
+    midtone = '#a3a3a3',
+    guide = '#858585';
   let pending = [];
   const fmt = (x) =>
     Math.abs(x) >= 100000
@@ -39,7 +38,7 @@ const Charts = (() => {
       vals.push(i * step);
     return vals;
   }
-  const label = (x, y, t, anchor = 'middle', c = '#94a2b6') =>
+  const label = (x, y, t, anchor = 'middle', c = '#aaa') =>
     '<text x="' +
     x +
     '" y="' +
@@ -51,7 +50,7 @@ const Charts = (() => {
     '">' +
     t +
     '</text>';
-  const line = (x, y, u, v, col = '#303640', dash = '') =>
+  const line = (x, y, u, v, col = '#303030', dash = '') =>
     '<line x1="' +
     x +
     '" x2="' +
@@ -76,7 +75,7 @@ const Charts = (() => {
     const box = document.getElementById('plot' + id);
     if (!box || !box.clientWidth) return;
     const W = Math.max(200, box.clientWidth),
-      H = opt.height || Math.min(360, Math.max(234, innerHeight * 0.292));
+      H = opt.height || Math.min(360, Math.max(224, Math.round((innerHeight * 0.28) / 8) * 8));
     const all = series.flatMap((s) => s.data).filter((a) => a.every(Number.isFinite));
     if (!all.length) {
       box.textContent = 'No points in this range.';
@@ -111,11 +110,11 @@ const Charts = (() => {
     let html = '<svg width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '">';
     for (const v of yt)
       html +=
-        line(L, y(v), R, y(v), v === 0 ? '#5a6573' : '#2a3038') +
+        line(L, y(v), R, y(v), v === 0 ? '#636363' : '#303030') +
         label(L - 9, y(v) + 4, axis(v), 'end');
     for (const v of xt)
       html +=
-        line(x(v), T, x(v), B, '#262b32', '3 4') +
+        line(x(v), T, x(v), B, '#272727', '3 4') +
         label(x(v), B + 21, axis(v), x(v) > R - 8 ? 'end' : 'middle');
     for (const [v, s, col] of opt.markers || [])
       if (v > xmin && v < xmax) {
@@ -150,18 +149,18 @@ const Charts = (() => {
           base = opt.zero ? y(0) : B;
         const grad = s.split
           ? '<stop stop-color="' +
-            green +
-            '" stop-opacity=".32"/><stop offset="' +
+            ink +
+            '" stop-opacity=".27"/><stop offset="' +
             (base - T) / (B - T) +
             '" stop-color="' +
-            green +
+            ink +
             '" stop-opacity=".08"/><stop offset="' +
             (base - T) / (B - T) +
             '" stop-color="' +
-            red +
-            '" stop-opacity=".12"/><stop offset="1" stop-color="' +
-            red +
-            '" stop-opacity=".35"/>'
+            soft +
+            '" stop-opacity=".04"/><stop offset="1" stop-color="' +
+            soft +
+            '" stop-opacity=".18"/>'
           : '<stop stop-color="' +
             s.color +
             '" stop-opacity=".26"/><stop offset="1" stop-color="' +
@@ -199,23 +198,24 @@ const Charts = (() => {
           '" x2="0" y2="' +
           (y(0) + 0.5) +
           '"><stop stop-color="' +
-          green +
+          ink +
           '"/><stop offset="1" stop-color="' +
-          red +
+          soft +
           '"/></linearGradient></defs>';
       const stroke = s.split ? 'url(#sign' + id + ')' : s.color;
-      const animate = opt.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const animate =
+        opt.animate && !s.dash && !matchMedia('(prefers-reduced-motion: reduce)').matches;
       html +=
         '<path d="' +
         d +
         '" stroke="' +
         stroke +
         '" stroke-width="' +
-        (s.width || 2.25) +
+        (s.width || 2) +
         '" stroke-linejoin="round" stroke-linecap="round" opacity="' +
         (s.opacity || 1) +
         '" fill="none" ' +
-        (s.dash ? 'stroke-dasharray="6 5"' : '') +
+        (s.dash === 'dot' ? 'stroke-dasharray="1 5"' : s.dash ? 'stroke-dasharray="6 5"' : '') +
         ' ' +
         (animate ? 'pathLength="1" stroke-dasharray="1"' : '') +
         '>' +
@@ -232,7 +232,7 @@ const Charts = (() => {
             b +
             '" r="3" fill="' +
             s.color +
-            '" stroke="#171a1f" stroke-width="1.1"/>';
+            '" stroke="#191919" stroke-width="1.1"/>';
     });
     box.innerHTML = html + '<g class="cross"></g></svg>';
     const cross = box.querySelector('.cross');
@@ -260,7 +260,7 @@ const Charts = (() => {
       if (!matched.length) return;
       const cur = matched[0].found[0];
       cross.innerHTML =
-        line(x(cur), T, x(cur), B, '#a4afc1', '3 4') +
+        line(x(cur), T, x(cur), B, '#bfbfbf', '3 4') +
         matched
           .map(
             (s) =>
@@ -301,7 +301,11 @@ const Charts = (() => {
     hide();
   });
   window.addEventListener('scroll', hide, true);
-  const mix = (a, b, f) => 'rgb(' + a.map((v, i) => Math.round(v + (b[i] - v) * f)).join(',') + ')';
+  // Share a continuous luminance scale across the heatmap and surface.
+  const shade = (f) => {
+    const level = Math.round(44 + f * 188);
+    return 'rgb(' + [level, level, level].join(',') + ')';
+  };
   function surface(el, xx, yy, zz, angle = 0.57) {
     const arr = zz.flat(),
       lo = Math.min(...arr),
@@ -315,8 +319,8 @@ const Charts = (() => {
       let polys = [],
         svg = '<svg viewBox="0 0 750 462" aria-label="Drag to rotate the price surface">';
       for (let t = -1; t < 1.001; t += 0.25) {
-        svg += line(...project(-1, t, 0), ...project(1, t, 0), '#394456');
-        svg += line(...project(t, -1, 0), ...project(t, 1, 0), '#394456');
+        svg += line(...project(-1, t, 0), ...project(1, t, 0), '#383838');
+        svg += line(...project(t, -1, 0), ...project(t, 1, 0), '#383838');
       }
       const P = (i, j) =>
         project(
@@ -328,10 +332,7 @@ const Charts = (() => {
         for (let i = 0; i < xx.length - 1; i++) {
           const points = [P(i, j), P(i + 1, j), P(i + 1, j + 1), P(i, j + 1)];
           const f = (zz[j][i] - lo) / (hi - lo || 1);
-          const fill =
-            f < 0.5
-              ? mix([41, 89, 171], [47, 197, 182], 2 * f)
-              : mix([47, 197, 182], [255, 187, 78], 2 * f - 1);
+          const fill = shade(f);
           polys.push([
             i * si + j * co,
             '<polygon data-idx="' +
@@ -340,7 +341,7 @@ const Charts = (() => {
               j +
               '" points="' +
               points.map((a) => a.join(',')).join(' ') +
-              '" stroke="#101b2c" stroke-width=".85" fill="' +
+              '" stroke="#222" stroke-width=".85" fill="' +
               fill +
               '"/>',
           ]);
@@ -352,12 +353,9 @@ const Charts = (() => {
       const a = project(0, 1.22, 0),
         b = project(1.22, 0, 0);
       svg +=
-        label(a[0], a[1] + 15, 'Spot →', 'middle', ice()) +
-        label(b[0], b[1] + 15, 'Volatility →', 'middle', ice());
+        label(a[0], a[1] + 15, 'Spot', 'middle', soft) +
+        label(b[0], b[1] + 15, 'Volatility', 'middle', soft);
       el.innerHTML = svg + '</svg>';
-    }
-    function ice() {
-      return '#d9e3ef';
     }
     let start = null;
     el.onpointerdown = (e) => {
@@ -400,11 +398,11 @@ const Charts = (() => {
     draw();
   }
   return {
-    green,
-    sky,
-    amber,
-    red,
-    violet,
+    ink,
+    soft,
+    midtone,
+    guide,
+    shade,
     chart,
     surface,
     clear() {
