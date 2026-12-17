@@ -1,9 +1,5 @@
 'use strict';
 const Charts = (() => {
-  const ink = '#f5f5f5',
-    soft = '#d4d4d4',
-    midtone = '#a3a3a3',
-    guide = '#858585';
   let pending = [];
   const fmt = (x) =>
     Math.abs(x) >= 100000
@@ -147,20 +143,20 @@ const Charts = (() => {
       if (s.fill) {
         const uid = 'area' + id + '-' + j,
           base = opt.zero ? y(0) : B;
-        const grad = s.split
+        const grad = s.negativeColor
           ? '<stop stop-color="' +
-            ink +
+            s.color +
             '" stop-opacity=".27"/><stop offset="' +
             (base - T) / (B - T) +
             '" stop-color="' +
-            ink +
+            s.color +
             '" stop-opacity=".08"/><stop offset="' +
             (base - T) / (B - T) +
             '" stop-color="' +
-            soft +
-            '" stop-opacity=".04"/><stop offset="1" stop-color="' +
-            soft +
-            '" stop-opacity=".18"/>'
+            s.negativeColor +
+            '" stop-opacity=".09"/><stop offset="1" stop-color="' +
+            s.negativeColor +
+            '" stop-opacity=".28"/>'
           : '<stop stop-color="' +
             s.color +
             '" stop-opacity=".26"/><stop offset="1" stop-color="' +
@@ -189,7 +185,7 @@ const Charts = (() => {
           uid +
           ')"/>';
       }
-      if (s.split)
+      if (s.negativeColor)
         html +=
           '<defs><linearGradient id="sign' +
           id +
@@ -198,11 +194,11 @@ const Charts = (() => {
           '" x2="0" y2="' +
           (y(0) + 0.5) +
           '"><stop stop-color="' +
-          ink +
+          s.color +
           '"/><stop offset="1" stop-color="' +
-          soft +
+          s.negativeColor +
           '"/></linearGradient></defs>';
-      const stroke = s.split ? 'url(#sign' + id + ')' : s.color;
+      const stroke = s.negativeColor ? 'url(#sign' + id + ')' : s.color;
       const animate =
         opt.animate && !s.dash && !matchMedia('(prefers-reduced-motion: reduce)').matches;
       html +=
@@ -255,7 +251,8 @@ const Charts = (() => {
             s.data.length === 2 && s.data[0][1] === s.data[1][1]
               ? [value, s.data[0][1]]
               : s.data.reduce((a, b) => (Math.abs(a[0] - value) < Math.abs(b[0] - value) ? a : b));
-          return { ...s, found };
+          const color = s.negativeColor && found[1] < 0 ? s.negativeColor : s.color;
+          return { ...s, found, color };
         });
       if (!matched.length) return;
       const cur = matched[0].found[0];
@@ -301,10 +298,24 @@ const Charts = (() => {
     hide();
   });
   window.addEventListener('scroll', hide, true);
-  // Share a continuous luminance scale across the heatmap and surface.
+  // Heatmap cells and mesh faces use the same low-to-high price scale.
+  const stops = [
+    [27, 52, 92],
+    [39, 101, 163],
+    [37, 164, 180],
+    [104, 204, 165],
+    [255, 199, 101],
+  ];
   const shade = (f) => {
-    const level = Math.round(44 + f * 188);
-    return 'rgb(' + [level, level, level].join(',') + ')';
+    const index = Math.max(0, Math.min(1, f)) * (stops.length - 1);
+    const i = Math.min(Math.floor(index), stops.length - 2);
+    const rgb = stops[i].map((v, j) => Math.round(v + (stops[i + 1][j] - v) * (index - i)));
+    const [r, g, b] = rgb.map((v) => {
+      const channel = v / 255;
+      return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+    });
+    const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    return { fill: 'rgb(' + rgb.join(',') + ')', text: luminance > 0.179 ? '#000' : '#fff' };
   };
   function surface(el, xx, yy, zz, angle = 0.57) {
     const arr = zz.flat(),
@@ -332,7 +343,7 @@ const Charts = (() => {
         for (let i = 0; i < xx.length - 1; i++) {
           const points = [P(i, j), P(i + 1, j), P(i + 1, j + 1), P(i, j + 1)];
           const f = (zz[j][i] - lo) / (hi - lo || 1);
-          const fill = shade(f);
+          const { fill } = shade(f);
           polys.push([
             i * si + j * co,
             '<polygon data-idx="' +
@@ -341,7 +352,7 @@ const Charts = (() => {
               j +
               '" points="' +
               points.map((a) => a.join(',')).join(' ') +
-              '" stroke="#222" stroke-width=".85" fill="' +
+              '" stroke="#101b2c" stroke-width=".85" fill="' +
               fill +
               '"/>',
           ]);
@@ -353,8 +364,8 @@ const Charts = (() => {
       const a = project(0, 1.22, 0),
         b = project(1.22, 0, 0);
       svg +=
-        label(a[0], a[1] + 15, 'Spot', 'middle', soft) +
-        label(b[0], b[1] + 15, 'Volatility', 'middle', soft);
+        label(a[0], a[1] + 15, 'Spot', 'middle', '#d4d4d4') +
+        label(b[0], b[1] + 15, 'Volatility', 'middle', '#d4d4d4');
       el.innerHTML = svg + '</svg>';
     }
     let start = null;
@@ -398,10 +409,6 @@ const Charts = (() => {
     draw();
   }
   return {
-    ink,
-    soft,
-    midtone,
-    guide,
     shade,
     chart,
     surface,

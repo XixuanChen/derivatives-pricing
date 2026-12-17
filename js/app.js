@@ -1,7 +1,14 @@
 'use strict';
 const E = Engine,
   C = Charts,
-  { ink, soft, midtone, guide, chart } = C;
+  { chart } = C;
+const benchmark = 'var(--benchmark)',
+  binomial = 'var(--binomial)',
+  simulation = 'var(--simulation)',
+  mint = 'var(--mint)',
+  coral = 'var(--coral)',
+  blue = 'var(--blue)',
+  gold = 'var(--gold)';
 const $ = (s) => document.querySelector(s),
   $$ = (s) => [...document.querySelectorAll(s)];
 const icons = {
@@ -72,21 +79,23 @@ const title = () =>
     : names[p.product] + (strategy() ? '' : ' ' + type(p.side));
 const axis = (lo, hi, n) => Array.from({ length: n + 1 }, (_, i) => lo + ((hi - lo) * i) / n);
 const series = (name, color, data, other = {}) => ({ name, color, data, ...other });
-const legend = (ss) =>
-  '<div class="legend">' +
-  ss
-    .map(
-      (s) =>
-        '<span><i class="' +
-        (s.dash === 'dot' ? 'dotted' : s.dash ? 'dashed' : '') +
-        '" style="--ink:' +
-        s.color +
-        '"></i>' +
-        s.name +
-        '</span>',
-    )
-    .join('') +
-  '</div>';
+function legend(ss) {
+  const entries = ss.map((s) => {
+    let ink = s.color;
+    let pattern = s.dash === 'dot' ? 'dotted' : s.dash ? 'dashed' : '';
+    if (s.negativeColor && s.data.some(([, y]) => y < 0)) {
+      if (s.data.some(([, y]) => y > 0)) {
+        ink = 'linear-gradient(to right,' + s.negativeColor + ' 50%,' + s.color + ' 50%)';
+        pattern = 'multicolor';
+      } else ink = s.negativeColor;
+    } else if (s.swatch) {
+      ink = s.swatch;
+      pattern = 'multicolor';
+    }
+    return '<span><i class="' + pattern + '" style="--ink:' + ink + '"></i>' + s.name + '</span>';
+  });
+  return '<div class="legend">' + entries.join('') + '</div>';
+}
 const panel = (t, body, tools = '', subtitle = '', cl = '') =>
   '<section class="panel ' +
   cl +
@@ -101,7 +110,18 @@ const panel = (t, body, tools = '', subtitle = '', cl = '') =>
   '</section>';
 const stats = (pairs) =>
   '<div class="stats">' +
-  pairs.map(([k, v]) => '<span>' + k + ' <b>' + v + '</b></span>').join('') +
+  pairs
+    .map(
+      ([k, v, color]) =>
+        '<span>' +
+        k +
+        ' <b' +
+        (color ? ' style="color:' + color + '"' : '') +
+        '>' +
+        v +
+        '</b></span>',
+    )
+    .join('') +
   '</div>';
 const details = (t, html, open = false) =>
   '<details ' +
@@ -116,8 +136,11 @@ const math = (txt) => '<div class="formula">' + txt + '</div>';
 const grid = (body, c = '') => '<div class="grid ' + c + '">' + body + '</div>';
 const metrics = (body, four = false) =>
   '<div class="' + (four ? 'four' : 'metrics') + '">' + body + '</div>';
-const metric = (key, val, sub) =>
-  '<div class="metric"><div class="title">' +
+const metric = (key, val, sub, color) =>
+  '<div class="metric"' +
+  (color ? ' style="--ink:' + color + '"' : '') +
+  '><div class="title">' +
+  (color ? '<i class="dot"></i>' : '') +
   key +
   '</div><div class="num">' +
   val +
@@ -614,13 +637,16 @@ function payoffChart() {
   const xs = [...new Set([...axis(lo, hi, 160), ...ks, p.spot])].sort((a, b) => a - b);
   const expiry = xs.map((x) => [x, (E.payoff(ls, x) - (pnl ? base : 0)) * u]);
   let ss = [
-    series(pnl ? 'P&L at expiry' : 'Payoff at expiry', ink, expiry, { fill: true, split: true }),
+    series(pnl ? 'P&L at expiry' : 'Payoff at expiry', mint, expiry, {
+      fill: true,
+      negativeColor: coral,
+    }),
   ];
   if (b)
     ss.push(
       series(
         pnl ? 'P&L today' : 'Value today',
-        midtone,
+        benchmark,
         xs.map((x) => [x, (E.bs({ ...p, spot: Math.max(1e-8, x) }).price - (pnl ? base : 0)) * u]),
         { dash: true, width: 1.9 },
       ),
@@ -638,7 +664,7 @@ function payoffChart() {
   return panel(
     'Payoff profile',
     legend(ss) +
-      chart(ss, { zero: true, x: 'Underlying ($)', markers: [[p.spot, 'Spot', guide]] }) +
+      chart(ss, { zero: true, x: 'Underlying ($)', markers: [[p.spot, 'Spot', blue]] }) +
       stats([
         ['Break-even', [...new Set(roots)].join(' / ') || '—'],
         ['Spot', cash(p.spot, 2)],
@@ -665,12 +691,15 @@ function convergencePanel() {
     );
   const pts = sim ? m?.trace : E.convergence(p);
   if (!pts) return panel('Convergence', '<p>Simulating paths…</p>');
-  const ss = [series(sim ? 'Monte Carlo' : 'Binomial', ink, pts, { points: !sim, fill: !sim })];
+  const modelColor = sim ? simulation : binomial;
+  const ss = [
+    series(sim ? 'Monte Carlo' : 'Binomial', modelColor, pts, { points: !sim, fill: !sim }),
+  ];
   if (b)
     ss.push(
       series(
         'Black–Scholes',
-        midtone,
+        benchmark,
         [
           [pts[0][0], b.price],
           [pts.at(-1)[0], b.price],
@@ -684,7 +713,9 @@ function convergencePanel() {
       chart(ss, { x: sim ? 'Paths' : 'Steps' }) +
       stats([
         [sim ? 'Paths' : 'Steps', num(sim ? p.paths : p.steps, 0)],
-        b ? ['Difference', signed(pts.at(-1)[1] - b.price)] : ['Estimate', cash(pts.at(-1)[1])],
+        b
+          ? ['Difference', signed(pts.at(-1)[1] - b.price), modelColor]
+          : ['Estimate', cash(pts.at(-1)[1]), modelColor],
       ]),
     t && !p.american
       ? seg(
@@ -702,32 +733,41 @@ function convergencePanel() {
 function overview() {
   if (isPath()) return monte(true);
   const diff = (model) =>
-    model ? signed(model.price - b.price) + ' vs. benchmark' : 'Calculating…';
+    model ? '<strong>' + signed(model.price - b.price) + '</strong> vs. benchmark' : 'Calculating…';
   const cards = p.american
     ? metrics(
-        metric('American value', cash(t.price), 'Binomial · ' + num(p.steps, 0) + ' steps') +
+        metric(
+          'American value',
+          cash(t.price),
+          'Binomial · ' + num(p.steps, 0) + ' steps',
+          binomial,
+        ) +
           metric(
             'European value',
             cash(E.tree({ ...p, american: false }).price),
             'Same tree, expiry exercise only',
+            gold,
           ) +
           metric(
             'Early exercise premium',
             cash(t.price - E.tree({ ...p, american: false }).price),
             'American minus European',
+            mint,
           ),
       )
     : metrics(
-        metric('Black–Scholes', cash(b.price), 'Benchmark price per unit') +
+        metric('Black–Scholes', cash(b.price), 'Benchmark price per unit', benchmark) +
           metric(
             'Binomial tree',
             cash(t?.price),
             t ? num(p.steps, 0) + ' steps · ' + diff(t) : 'Check tree calibration',
+            binomial,
           ) +
           metric(
             'Monte Carlo',
             cash(m?.price),
             m ? num(p.paths, 0) + ' paths · ' + diff(m) : 'Simulating…',
+            simulation,
           ),
       );
   return (
@@ -822,7 +862,9 @@ function treeView() {
             '" stroke="#505050" stroke-width="1.5"/>';
         }
       boxes +=
-        '<g class="node" tabindex="0" role="button" aria-label="Step ' +
+        '<g class="node' +
+        (item.exercise ? ' early' : '') +
+        '" tabindex="0" role="button" aria-label="Step ' +
         i +
         ', ' +
         j +
@@ -836,25 +878,19 @@ function treeView() {
         x +
         ' ' +
         y +
-        ')"><rect class="ring" x="-62" y="-34" width="124" height="68" rx="12"/><rect x="-58" y="-30" width="116" height="60" rx="8" fill="' +
-        (item.exercise ? '#dedede' : '#262626') +
-        '"/><g text-anchor="middle" font-size="14">' +
+        ')"><rect class="ring" x="-62" y="-34" width="124" height="68" rx="12"/><rect class="body" x="-58" y="-30" width="116" height="60" rx="8"/><g text-anchor="middle" font-size="14">' +
         (ui.node === 'option'
           ? ''
           : '<text y="' +
             (ui.node === 'both' ? -4 : 5) +
-            '" fill="' +
-            (item.exercise ? '#171717' : '#f5f5f5') +
-            '">' +
+            '" class="stock">' +
             cash(item.x, 2) +
             '</text>') +
         (ui.node === 'stock'
           ? ''
           : '<text y="' +
             (ui.node === 'both' ? 17 : 5) +
-            '" fill="' +
-            (item.exercise ? '#313131' : '#bdbdbd') +
-            '">' +
+            '" class="option">' +
             cash(item.value, 3) +
             '</text>') +
         '</g></g>';
@@ -879,7 +915,12 @@ function treeView() {
         '</div>';
   return (
     metrics(
-      metric('Tree value', cash(t.price), num(n, 0) + ' steps · ' + (p.manual ? 'Manual' : 'CRR')) +
+      metric(
+        'Tree value',
+        cash(t.price),
+        num(n, 0) + ' steps · ' + (p.manual ? 'Manual' : 'CRR'),
+        binomial,
+      ) +
         metric('Risk-neutral up', pct(t.prob), 'Down ' + pct(1 - t.prob)) +
         metric('Root delta', num(t.root.exercise ? p.side : t.root.delta), 'Shares per unit'),
     ) +
@@ -910,7 +951,7 @@ function treeView() {
       ),
       'Select a node for details' +
         (ui.node === 'both' ? ' · Stock above option value' : '') +
-        (p.american ? ' · Light nodes show early exercise' : ''),
+        (p.american ? ' · Green nodes show early exercise' : ''),
     ) +
     (nav
       ? '<div class="inline window-controls">' +
@@ -1015,7 +1056,11 @@ function pickNode(key) {
   $('#node-detail').innerHTML = panel(
     'Step ' + i + ' · ' + (i - j) + ' up, ' + j + ' down',
     out,
-    '<b class="emphasis">' + (end ? 'Maturity' : exercise ? 'Exercise early' : 'Continue') + '</b>',
+    '<b class="emphasis' +
+      (exercise ? ' early' : '') +
+      '">' +
+      (end ? 'Maturity' : exercise ? 'Exercise early' : 'Continue') +
+      '</b>',
   );
 }
 function monte(summary = false) {
@@ -1039,10 +1084,11 @@ function monte(summary = false) {
         cash(p.barrier, 2) +
         ' · Observed today and at each step.',
     }[p.product] || 'Risk-neutral simulation · ' + p.dates + ' steps';
+  const pathColors = [simulation, blue, mint, gold];
   const lines = m.sample.map((a, i) =>
     series(
       'Path ' + (i + 1),
-      [ink, soft, guide, midtone][i % 4],
+      pathColors[i % pathColors.length],
       a.map((v, j) => [j, v]),
       { width: i < 2 ? 2 : 1.25, opacity: i < 2 ? 0.96 : 0.41, silent: i >= 4 },
     ),
@@ -1051,7 +1097,7 @@ function monte(summary = false) {
     lines.push(
       series(
         'Barrier',
-        ink,
+        coral,
         [
           [0, p.barrier],
           [p.dates, p.barrier],
@@ -1062,7 +1108,10 @@ function monte(summary = false) {
   const pathPanel = panel(
     'Simulated paths',
     legend([
-      { name: num(m.sample.length, 0) + ' sample paths', color: ink },
+      {
+        name: num(m.sample.length, 0) + ' sample paths',
+        swatch: 'linear-gradient(to right,' + pathColors.join(',') + ')',
+      },
       ...(p.product === 'barrier' ? [lines.at(-1)] : []),
     ]) +
       chart(lines, { x: 'Step', animate: true }) +
@@ -1070,12 +1119,12 @@ function monte(summary = false) {
     act('rerun', icon('play') + 'Replay', 'button small'),
     obs,
   );
-  const ss = [series('Running price', ink, m.trace, { fill: true })];
+  const ss = [series('Running price', simulation, m.trace, { fill: true })];
   if (b)
     ss.push(
       series(
         'Black–Scholes',
-        midtone,
+        benchmark,
         [
           [m.trace[0][0], b.price],
           [p.paths, b.price],
@@ -1113,6 +1162,7 @@ function monte(summary = false) {
         'Monte Carlo',
         cash(m.price),
         num(p.paths, 0) + ' paths · ' + (p.paired ? 'Antithetic' : 'Standard'),
+        simulation,
       ) +
         metric(
           'Standard error',
@@ -1127,7 +1177,7 @@ function monte(summary = false) {
     ) +
     grid(pathPanel + convergence, 'wide') +
     grid(
-      dist(m.terminal, 'Terminal stock prices', soft) + dist(m.pay, 'Payoff distribution', soft),
+      dist(m.terminal, 'Terminal stock prices', blue) + dist(m.pay, 'Payoff distribution', mint),
     ) +
     details(
       'Path generation & confidence interval',
@@ -1178,14 +1228,14 @@ function greekChart() {
   const ss = [
     series(
       seriesName,
-      ink,
+      benchmark,
       xs.map((spot) => [spot, E.bs({ ...p, spot })[k]]),
       { fill: true },
     ),
   ];
   return panel(
     seriesName + ' vs. spot',
-    chart(ss, { x: 'Spot', markers: [[p.spot, 'Spot', guide]] }),
+    chart(ss, { x: 'Spot', markers: [[p.spot, 'Spot', blue]] }),
     select('sensitivity', {
       price: 'Price',
       delta: 'Delta',
@@ -1274,9 +1324,9 @@ function blackScholes() {
     .join('');
   return (
     metrics(
-      metric('Model value', cash(b.price), title() + ' · per unit') +
-        metric('Intrinsic value', cash(intr), 'At current spot') +
-        metric('Time value', cash(b.price - intr), 'Price less intrinsic value'),
+      metric('Model value', cash(b.price), title() + ' · per unit', benchmark) +
+        metric('Intrinsic value', cash(intr), 'At current spot', blue) +
+        metric('Time value', cash(b.price - intr), 'Price less intrinsic value', mint),
     ) +
     greeks() +
     legsPanel() +
@@ -1412,14 +1462,14 @@ function sensitivity() {
       indices
         .map((i) => {
           const v = matrix[j][i],
-            f = (v - lo) / (hi - lo || 1);
+            { fill, text } = C.shade((v - lo) / (hi - lo || 1));
           return (
             '<td class="' +
             (i === mid && j === mid ? 'center' : '') +
             '" style="background:' +
-            C.shade(f) +
+            fill +
             ';color:' +
-            (f < 0.4 ? '#fff' : '#000') +
+            text +
             '">' +
             num(v, 3) +
             '</td>'
@@ -1456,7 +1506,7 @@ function sensitivity() {
           ['Volatility', pct(vs[0]) + ' – ' + pct(vs[n])],
         ]),
       '<small>Drag to rotate · Hover for values</small>',
-      sub + ' · Lighter areas indicate higher prices',
+      sub + ' · Blue to gold shows low to high prices',
     ) +
     (b ? greekChart() : '')
   );
@@ -1490,7 +1540,7 @@ function hedging() {
   const lines = [
     series(
       'Unhedged',
-      ink,
+      coral,
       moves.map((x) => [x, change((x * p.spot) / 100)]),
     ),
   ];
@@ -1498,7 +1548,7 @@ function hedging() {
     lines.push(
       series(
         'Delta hedged',
-        midtone,
+        blue,
         moves.map((x) => [x, 0.5 * book.gamma * ((x * p.spot) / 100) ** 2]),
         { dash: 'dot' },
       ),
@@ -1507,7 +1557,7 @@ function hedging() {
     lines.push(
       series(
         'Delta–gamma hedged',
-        soft,
+        mint,
         [
           [-10, 0],
           [10, 0],
@@ -1523,7 +1573,7 @@ function hedging() {
           risk.gamma === null ? '—' : num(book.gamma, 4),
           'Delta change per $1',
         ) +
-        metric('Delta-only hedge', signed(-book.delta, 3), 'Shares · positive means buy'),
+        metric('Delta-only hedge', signed(-book.delta, 3), 'Shares · positive means buy', blue),
     ) +
     panel(
       'Hedge instrument',
