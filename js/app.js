@@ -1,0 +1,1922 @@
+'use strict';
+const E = Engine,
+  C = Charts,
+  { green, sky, amber, red, violet, chart } = C;
+const $ = (s) => document.querySelector(s),
+  $$ = (s) => [...document.querySelectorAll(s)];
+const icons = {
+  overview: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
+  tree: 'M2 12h5M7 12l7-7h5M7 12l7 7h5 M19 3h3v4h-3zM19 17h3v4h-3z',
+  mc: 'M2 18l5-7 4 3 5-9 6 3M2 18l6-3 6 5 8-8M2 18l5-12 6 3 5-7',
+  bs: 'M3 19h18M3 16C12 16 7 4 12 4s0 12 9 12',
+  risk: 'M4 21v-8m0-4V3m8 18V9m0-4V3m8 18v-4m0-4V3M1 11h6m2-4h6m2 8h6',
+  hedge: 'M12 2l8 4v6q0 6-8 10-8-4-8-10V6zM8 12l3 3 5-6',
+  help: 'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M9 9a3 3 0 1 1 4 2.8q-1 .3-1 2.2M12 17h.1',
+  reset: 'M3 11a9 9 0 1 1 2 7M3 4v7h7',
+  download: 'M12 3v12m-5-5 5 5 5-5M3 15v5h18v-5',
+  run: 'M6 4v16l13-8z',
+  search: 'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0M15 15l6 6',
+  code: 'M8 6l-6 6 6 6M16 6l6 6-6 6M14 3l-4 18',
+  arrow: 'M5 12h14m-6-6 6 6-6 6',
+  down: 'M5 9l7 7 7-7',
+  play: 'M6 4v16l13-8z',
+};
+const icon = (k) =>
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="' +
+  icons[k] +
+  '"/></svg>';
+const tabs = {
+  overview: 'Overview',
+  tree: 'Binomial tree',
+  mc: 'Monte Carlo',
+  bs: 'Black–Scholes',
+  risk: 'Sensitivity',
+  hedge: 'Hedging',
+};
+const names = {
+  vanilla: 'Vanilla',
+  asian: 'Asian',
+  barrier: 'Barrier',
+  lookback: 'Lookback',
+  vertical: 'Vertical spread',
+  straddle: 'Straddle',
+  strangle: 'Strangle',
+  butterfly: 'Butterfly',
+};
+const strategy = () => ['strangle', 'straddle', 'vertical', 'butterfly'].includes(p.product);
+const withWidth = () => ['strangle', 'vertical', 'butterfly'].includes(p.product);
+const pct = (x, d = 2) => num(x * 100, d) + '%';
+const num = (x, d = 4) =>
+  !Number.isFinite(x)
+    ? '—'
+    : Math.abs(x) > 1e8
+      ? x.toExponential(3)
+      : Number(x.toFixed(d)).toLocaleString('en-US', {
+          minimumFractionDigits: d,
+          maximumFractionDigits: d,
+        });
+const cash = (x, d = 4) =>
+  Number.isFinite(x) ? (x < 0 ? '−' : '') + '$' + num(Math.abs(x), d) : '—';
+const signed = (x, d = 4) => (Number.isFinite(x) ? (x > 0 ? '+' : '') + num(x, d) : '—');
+const type = (s) => (s === 1 ? 'Call' : 'Put');
+const units = () => p.position * p.contracts * p.multiplier;
+const L = () => E.legs(p),
+  isPath = () => E.exotic(p);
+const title = () =>
+  p.product === 'vanilla'
+    ? type(p.side)
+    : names[p.product] + (strategy() ? '' : ' ' + type(p.side));
+const axis = (lo, hi, n) => Array.from({ length: n + 1 }, (_, i) => lo + ((hi - lo) * i) / n);
+const series = (name, color, data, other = {}) => ({ name, color, data, ...other });
+const legend = (ss) =>
+  '<div class="legend">' +
+  ss
+    .map(
+      (s) =>
+        '<span><i class="' +
+        (s.dash ? 'dashed' : '') +
+        '" style="--ink:' +
+        s.color +
+        '"></i>' +
+        s.name +
+        '</span>',
+    )
+    .join('') +
+  '</div>';
+const panel = (t, body, tools = '', subtitle = '', cl = '') =>
+  '<section class="panel ' +
+  cl +
+  '"><div class="head"><div><h2>' +
+  t +
+  '</h2>' +
+  (subtitle ? '<small>' + subtitle + '</small>' : '') +
+  '</div>' +
+  tools +
+  '</div>' +
+  body +
+  '</section>';
+const stats = (pairs) =>
+  '<div class="stats">' +
+  pairs.map(([k, v]) => '<span>' + k + ' <b>' + v + '</b></span>').join('') +
+  '</div>';
+const details = (t, html, open = false) =>
+  '<details ' +
+  (open ? 'open' : '') +
+  '><summary>' +
+  t +
+  '</summary><div class="detail">' +
+  html +
+  '</div></details>';
+const math = (txt) => '<div class="formula">' + txt + '</div>';
+const grid = (body, c = '') => '<div class="grid ' + c + '">' + body + '</div>';
+const metrics = (body, four = false) =>
+  '<div class="' + (four ? 'four' : 'metrics') + '">' + body + '</div>';
+const metric = (key, val, sub, col = amber) =>
+  '<div class="metric"><div class="title"><i class="dot" style="--ink:' +
+  col +
+  '"></i>' +
+  key +
+  '</div><div class="num">' +
+  val +
+  '</div><div class="sub">' +
+  sub +
+  '</div></div>';
+const table = (head, body, cl = '') =>
+  '<div class="tablewrap"><table class="' +
+  cl +
+  '"><thead><tr>' +
+  head.map((a) => '<th>' + a + '</th>').join('') +
+  '</tr></thead><tbody>' +
+  body.map((row) => '<tr>' + row.map((e) => '<td>' + e + '</td>').join('') + '</tr>').join('') +
+  '</tbody></table></div>';
+const goto = (t, text) => '<a class="link" href="#' + t + '">' + text + icon('arrow') + '</a>';
+const act = (k, t, cl = 'link') =>
+  '<button class="' + cl + '" data-act="' + k + '">' + t + '</button>';
+const source = () => (isPath() ? 'Monte Carlo' : p.american ? 'Binomial tree' : 'Black–Scholes');
+function initialUI() {
+  return {
+    pay: 'pnl',
+    conv: 'tree',
+    node: 'both',
+    sensitivity: 'price',
+    hStrike: 100,
+    hTime: 0.5,
+    hVol: 0.2,
+    hSide: 1,
+    hMultiplier: 100,
+    greek: 'unit',
+    start: 0,
+    center: 0,
+  };
+}
+let p = { ...E.base },
+  ui = initialUI(),
+  tab = 'overview',
+  b = null,
+  t = null,
+  m = null,
+  risk = null,
+  worker = null,
+  job = 0,
+  quoteJob = 0,
+  quoted = '',
+  ticker = '',
+  apiKey = '',
+  warning = '',
+  lastKey = '',
+  busy = false,
+  valid = true,
+  treeData = null,
+  scenario = null;
+const meta = {
+  spot: ['Spot price', 0.001, 1000000, '$'],
+  strike: ['Strike price', 0.001, 1000000, '$'],
+  time: ['Maturity', 0.0001, 50, 'yr'],
+  vol: ['Volatility', 0.0001, 5, '%'],
+  rate: ['Risk-free rate', -1, 1, '%'],
+  yield: ['Dividend yield', -0.5, 1, '%'],
+  premium: ['Market premium', 0, 1e8, '$'],
+  width: ['Strike spacing', 0.001, 1e6, '$'],
+  barrier: ['Barrier level', 0.001, 1e7, '$'],
+  steps: ['Tree steps', 1, 1500, ''],
+  paths: ['Paths', 100, 200000, ''],
+  dates: ['Time steps', 1, 504, ''],
+  seed: ['Seed', 0, 4294967295, ''],
+  up: ['Up factor', 0.001, 50, '×'],
+  down: ['Down factor', 0.001, 50, '×'],
+  contracts: ['Contracts', 1, 100000, ''],
+  multiplier: ['Multiplier', 1, 100000, ''],
+  hStrike: ['Hedge strike', 0.001, 1e6, '$'],
+  hTime: ['Hedge expiry', 0.0001, 50, 'yr'],
+  hVol: ['Hedge volatility', 0.0001, 5, '%'],
+  hMultiplier: ['Hedge multiplier', 1, 100000, ''],
+};
+const integer = ['steps', 'paths', 'seed', 'dates', 'contracts', 'multiplier', 'hMultiplier'];
+function field(k, custom = '', cl = '') {
+  const [label, lo, hi, s] = meta[k],
+    scale = s === '%' ? 100 : 1,
+    v = (k in p ? p : ui)[k];
+  return (
+    '<label class="field ' +
+    cl +
+    '"><b>' +
+    (custom || label) +
+    '</b><span class="inp"><input type="number" data-field="' +
+    k +
+    '" id="in-' +
+    k +
+    '" step="' +
+    (integer.includes(k) ? 1 : 'any') +
+    '" min="' +
+    lo * scale +
+    '" max="' +
+    hi * scale +
+    '" value="' +
+    (v === null ? '' : +(v * scale).toFixed(8)) +
+    '" ' +
+    (k === 'premium' ? 'placeholder="Optional"' : 'required') +
+    '>' +
+    (s ? '<i>' + s + '</i>' : '') +
+    '</span></label>'
+  );
+}
+function seg(k, options, compact = false) {
+  const value = (k in p ? p : ui)[k];
+  return (
+    '<div class="seg ' +
+    (compact ? 'compact' : '') +
+    '" role="group" aria-label="' +
+    k +
+    '">' +
+    options
+      .map(
+        ([v, t]) =>
+          '<button data-set="' +
+          k +
+          '" data-v="' +
+          v +
+          '" aria-pressed="' +
+          (value === v) +
+          '" class="' +
+          (value === v ? 'active' : '') +
+          '">' +
+          t +
+          '</button>',
+      )
+      .join('') +
+    '</div>'
+  );
+}
+function select(k, values, label = '') {
+  return (
+    '<select data-field="' +
+    k +
+    '" aria-label="' +
+    (label || k) +
+    '">' +
+    Object.entries(values)
+      .map(
+        ([v, t]) =>
+          '<option value="' +
+          v +
+          '" ' +
+          ((k in p ? p : ui)[k] === v ? 'selected' : '') +
+          '>' +
+          t +
+          '</option>',
+      )
+      .join('') +
+    '</select>'
+  );
+}
+function group(t, extra = '') {
+  return '<div class="section"><span>' + t + '</span>' + extra + '</div>';
+}
+function inputs(html) {
+  return '<div class="inputs">' + html + '</div>';
+}
+function sidebar() {
+  const box = $('#sidebar');
+  box.innerHTML =
+    '<div class="top"><h2>' +
+    icon('risk') +
+    'Pricing inputs</h2>' +
+    act('mobile', icon('risk') + 'Edit inputs ' + icon('down'), 'mobile') +
+    act('reset', icon('reset') + 'Reset') +
+    '</div><div id="controls">' +
+    '<form id="quote" class="market"><input type="text" autocomplete="off" aria-label="Ticker symbol" placeholder="Search ticker · AAPL" maxlength="20"><button class="button" title="Fetch market data" aria-label="Fetch market data">' +
+    icon('search') +
+    '</button></form>' +
+    '<div class="side-note" id="feed"></div><div class="flex" style="margin-top:7px">' +
+    act('keys', apiKey ? 'Market data · Key set' : 'AAPL demo · Add API key') +
+    '</div>' +
+    group('Contract', act('atm', 'Set strike to spot')) +
+    select('product', names, 'Product') +
+    (!['straddle', 'strangle'].includes(p.product)
+      ? '<div style="margin-top:10px">' +
+        seg('side', [
+          [1, 'Call'],
+          [-1, 'Put'],
+        ]) +
+        '</div>'
+      : '') +
+    (p.product === 'vanilla'
+      ? '<div style="margin-top:10px">' +
+        seg('american', [
+          [false, 'European'],
+          [true, 'American'],
+        ]) +
+        '</div>'
+      : '<div class="side-note">European exercise · ' +
+        (isPath() ? 'Discrete observations' : 'Shared expiry') +
+        '</div>') +
+    inputs(
+      field('spot') +
+        field('strike', withWidth() && p.product !== 'vertical' ? 'Center strike' : '') +
+        (withWidth() ? field('width', '', 'full') : '') +
+        (p.product === 'barrier'
+          ? field('barrier') +
+            '<label class="field"><b>Barrier type</b>' +
+            select('knock', {
+              'up-out': 'Up & out',
+              'up-in': 'Up & in',
+              'down-out': 'Down & out',
+              'down-in': 'Down & in',
+            }) +
+            '</label>'
+          : '') +
+        field('time') +
+        field('vol') +
+        field('rate') +
+        field('yield'),
+    ) +
+    group('Position') +
+    seg('position', [
+      [1, 'Long'],
+      [-1, 'Short'],
+    ]) +
+    inputs(
+      field('contracts') + field('multiplier') + field('premium', 'Entry premium per unit', 'full'),
+    ) +
+    group('Numerical methods') +
+    inputs(
+      (isPath() ? '' : field('steps')) +
+        (p.american
+          ? ''
+          : field('paths') +
+            field(
+              'dates',
+              p.product === 'asian' ? 'Averaging dates' : isPath() ? 'Observations' : 'Time steps',
+            ) +
+            field('seed')),
+    ) +
+    (!isPath()
+      ? '<div class="side-note">Tree calibration</div>' +
+        seg('manual', [
+          [false, 'CRR'],
+          [true, 'Manual u, d'],
+        ]) +
+        (p.manual
+          ? inputs(field('up') + field('down')) +
+            '<p class="side-note">Manual factors apply to each step. Volatility sets the other models.</p>'
+          : '')
+      : '') +
+    (!p.american
+      ? '<div class="side-note">Monte Carlo sampling</div>' +
+        seg('paired', [
+          [true, 'Antithetic'],
+          [false, 'Standard'],
+        ])
+      : '') +
+    '</div>';
+  $('#quote input').value = ticker;
+  $('#feed').textContent = quoted;
+  $('#quote').onsubmit = lookup;
+}
+function message(text, error = false) {
+  $('#message').className = error ? 'error' : '';
+  $('#message').textContent = text;
+}
+function redraw() {
+  $('#context').textContent =
+    (p.american ? 'American' : 'European') +
+    ' ' +
+    title() +
+    '  /  ' +
+    (p.position > 0 ? 'Long' : 'Short') +
+    ' ' +
+    num(p.contracts, 0) +
+    ' × ' +
+    num(p.multiplier, 0);
+  $('h1').textContent =
+    tab === 'overview'
+      ? 'Pricing overview'
+      : { risk: 'Sensitivity analysis', hedge: 'Hedge calculator' }[tab] || tabs[tab];
+  $('#run').innerHTML = icon('run') + (busy ? 'Simulating…' : 'Recalculate');
+  $('#export').disabled = !valid || busy;
+  C.clear();
+  treeData = null;
+  scenario = null;
+  if (!valid) {
+    $('#view').innerHTML = '';
+    return;
+  }
+  const content = {
+    overview,
+    tree: treeView,
+    mc: monte,
+    bs: blackScholes,
+    risk: sensitivity,
+    hedge: hedging,
+  }[tab]();
+  $('#view').innerHTML = content;
+  C.render();
+  if (treeData) pickNode(treeData.selected);
+  if (scenario && $('#surface')) C.surface($('#surface'), ...scenario);
+}
+function switchTab() {
+  const k = location.hash.slice(1);
+  tab = Object.hasOwn(tabs, k) ? k : 'overview';
+  document.querySelectorAll('nav a').forEach((a) => {
+    a.classList.toggle('active', a.hash === '#' + tab);
+    if (a.classList.contains('active')) a.setAttribute('aria-current', 'page');
+    else a.removeAttribute('aria-current');
+  });
+  if (tab === 'tree' && p.steps <= 5) {
+    ui.start = 0;
+    ui.center = 0;
+  }
+  redraw();
+}
+function stop() {
+  job++;
+  if (worker) worker.terminate();
+  worker = null;
+  busy = false;
+}
+function invalid(msg) {
+  stop();
+  valid = false;
+  message(msg, true);
+  redraw();
+}
+function calculate(force = false) {
+  if (!check()) return;
+  if (L().some((l) => l[1] <= 0))
+    return invalid('Every leg needs a positive strike. Reduce strike spacing.');
+  if (!p.american && p.paired && p.paths % 2)
+    return invalid('Antithetic sampling needs an even number of paths.');
+  if (!p.american && p.paths * p.dates > 24000000)
+    return invalid('Limit each run to 24 million path steps. Reduce paths or observation count.');
+  stop();
+  valid = true;
+  warning = '';
+  t = b = risk = null;
+  if (!isPath()) {
+    try {
+      t = E.tree(p);
+      if (p.american) risk = E.treeRisk(p);
+    } catch (e) {
+      if (p.american) return invalid(e.message);
+      warning = e.message;
+    }
+    if (!p.american) risk = b = E.bs(p);
+  }
+  const key = JSON.stringify([
+    p.product,
+    p.side,
+    p.spot,
+    p.strike,
+    p.time,
+    p.rate,
+    p.vol,
+    p.yield,
+    p.width,
+    p.barrier,
+    p.knock,
+    p.seed,
+    p.paths,
+    p.dates,
+    p.paired,
+  ]);
+  const run = !p.american && (force || !m || lastKey !== key);
+  if (p.american || run) m = null;
+  if (run) {
+    const my = job;
+    busy = true;
+    const done = (data) => {
+      if (my !== job) return;
+      stop();
+      if (data.error) return invalid(data.error);
+      lastKey = key;
+      m = data.result;
+      redraw();
+    };
+    if (location.protocol === 'file:') {
+      setTimeout(() => {
+        if (my === job)
+          try {
+            done({ result: E.mc(p) });
+          } catch (e) {
+            done({ error: e.message });
+          }
+      }, 20);
+    } else {
+      worker = new Worker('js/simulation.js');
+      worker.onmessage = (e) => done(e.data);
+      worker.onerror = () =>
+        done({ error: 'Simulation worker failed to load. Reload the page and try again.' });
+      worker.postMessage(p);
+    }
+  }
+  message(warning, !!warning);
+  redraw();
+}
+function check() {
+  for (const el of $$('input[data-field]')) {
+    if (!el.validity.valid) {
+      invalid(
+        meta[el.dataset.field][0] +
+          ' must be ' +
+          (el.step === '1' ? 'a whole number ' : '') +
+          'between ' +
+          el.min +
+          ' and ' +
+          el.max +
+          '.',
+      );
+      return false;
+    }
+  }
+  return true;
+}
+
+const price = () => risk?.price ?? m?.price;
+const entry = () => p.premium ?? price();
+function posStats() {
+  return stats([
+    ['Position value', cash(units() * price(), 2)],
+    ['Entry premium', cash(entry())],
+    ['Units', num(units(), 0)],
+  ]);
+}
+const greekNames = {
+  delta: ['Δ', 'Delta', 'Per $1 spot'],
+  gamma: ['Γ', 'Gamma', 'Delta per $1'],
+  vega: ['ν', 'Vega', 'Per vol point'],
+  theta: ['Θ', 'Theta', 'Per calendar day'],
+  rho: ['ρ', 'Rho', 'Per rate point'],
+};
+function greeks() {
+  if (!risk) return '';
+  const factor = ui.greek === 'unit' ? 1 : units();
+  return panel(
+    'Greeks',
+    '<div class="greeks">' +
+      Object.entries(greekNames)
+        .map(
+          ([k, [sym, name, what]]) =>
+            '<div class="greek"><label><span class="sym">' +
+            sym +
+            '</span>' +
+            name +
+            '</label><div class="value">' +
+            (risk[k] == null ? '—' : num(factor * risk[k])) +
+            '</div><small>' +
+            what +
+            '</small></div>',
+        )
+        .join('') +
+      '</div>' +
+      (p.american
+        ? '<p class="muted">Tree estimates use the first two levels. Gamma needs at least two steps. Other sensitivities are available for European contracts.</p>'
+        : ''),
+    seg(
+      'greek',
+      [
+        ['unit', 'Per unit'],
+        ['position', 'Position'],
+      ],
+      true,
+    ),
+  );
+}
+function legsPanel() {
+  if (!strategy()) return '';
+  return panel(
+    'Strategy legs',
+    table(
+      ['Side', 'Option', 'Strike', 'Unit price', 'Net value'],
+      b.parts.map((l) => [
+        (l.n > 0 ? 'Buy ' : 'Sell ') + Math.abs(l.n),
+        type(l.s),
+        cash(l.k, 2),
+        cash(l.price),
+        cash(l.n * l.price),
+      ]),
+    ) + '<p>Legs describe one long package. A short position reverses each leg.</p>',
+  );
+}
+function payoffChart() {
+  const pnl = ui.pay === 'pnl',
+    base = entry(),
+    ls = L(),
+    u = units(),
+    ks = ls.map((x) => x[1]);
+  const span = Math.max(
+    p.spot * 0.18,
+    Math.min(p.spot * 1.5, p.vol * Math.sqrt(p.time) * p.spot * 1.85),
+    ...ks.map((k) => Math.abs(k - p.spot) * 1.6),
+    Math.min(2 * base, p.spot * 1.5),
+  );
+  const lo = Math.max(0, p.spot - span),
+    hi = p.spot + span;
+  const xs = [...new Set([...axis(lo, hi, 160), ...ks, p.spot])].sort((a, b) => a - b);
+  const expiry = xs.map((x) => [x, (E.payoff(ls, x) - (pnl ? base : 0)) * u]);
+  let ss = [
+    series(pnl ? 'P&L at expiry' : 'Payoff at expiry', green, expiry, { fill: true, split: true }),
+  ];
+  if (b)
+    ss.push(
+      series(
+        pnl ? 'P&L today' : 'Value today',
+        amber,
+        xs.map((x) => [x, (E.bs({ ...p, spot: Math.max(1e-8, x) }).price - (pnl ? base : 0)) * u]),
+        { dash: true, width: 1.9 },
+      ),
+    );
+  const roots = [];
+  const corners = [0, ...new Set(ks.sort((a, b) => a - b)), Math.max(...ks) + base + 1];
+  for (let i = 1; i < corners.length; i++) {
+    let x = corners[i - 1],
+      y = corners[i],
+      a = E.payoff(ls, x) - base,
+      c = E.payoff(ls, y) - base;
+    if (a !== c && a * c <= 0) roots.push(cash(x - (a * (y - x)) / (c - a), 2));
+  }
+  const what = p.american ? 'Assumes the position is held to expiry. ' : '';
+  return panel(
+    'Payoff profile',
+    legend(ss) +
+      chart(ss, { zero: true, x: 'Underlying ($)', markers: [[p.spot, 'Spot', sky]] }) +
+      stats([
+        ['Break-even', [...new Set(roots)].join(' / ') || '—'],
+        ['Spot', cash(p.spot, 2)],
+        ['Position value', cash(price() * u, 2)],
+      ]),
+    seg(
+      'pay',
+      [
+        ['pnl', 'P&L'],
+        ['gross', 'Payoff'],
+      ],
+      true,
+    ),
+    what + 'Position in USD vs. underlying price',
+  );
+}
+function convergencePanel() {
+  const sim = ui.conv === 'mc' || !t;
+  if (!sim && p.manual)
+    return panel(
+      'Tree calibration',
+      '<p>Manual multipliers apply to one specific time step. Changing the number of steps changes the model.</p>' +
+        act('crr', 'Use CRR to see convergence', 'button'),
+    );
+  const pts = sim ? m?.trace : E.convergence(p);
+  if (!pts) return panel('Convergence', '<p>Simulating paths…</p>');
+  const ss = [
+    series(sim ? 'Monte Carlo' : 'Binomial', sim ? violet : sky, pts, { points: !sim, fill: !sim }),
+  ];
+  if (b)
+    ss.push(
+      series(
+        'Black–Scholes',
+        amber,
+        [
+          [pts[0][0], b.price],
+          [pts.at(-1)[0], b.price],
+        ],
+        { dash: true, width: 1.8 },
+      ),
+    );
+  return panel(
+    'Convergence',
+    legend(ss) +
+      chart(ss, { x: sim ? 'Paths' : 'Steps' }) +
+      stats([
+        [sim ? 'Paths' : 'Steps', num(sim ? p.paths : p.steps, 0)],
+        b ? ['vs. B–S', signed(pts.at(-1)[1] - b.price)] : ['Estimate', cash(pts.at(-1)[1])],
+      ]),
+    t && !p.american
+      ? seg(
+          'conv',
+          [
+            ['tree', 'Tree'],
+            ['mc', 'Monte Carlo'],
+          ],
+          true,
+        )
+      : '',
+    'Unit price in USD vs. ' + (sim ? 'simulated paths' : 'tree steps'),
+  );
+}
+function overview() {
+  if (isPath()) return monte(true);
+  const diff = (model) => (model ? signed(model.price - b.price) + ' vs. B–S' : 'Calculating…');
+  const cards = p.american
+    ? metrics(
+        metric('American value', cash(t.price), 'Binomial · ' + num(p.steps, 0) + ' steps', sky) +
+          metric(
+            'European value',
+            cash(E.tree({ ...p, american: false }).price),
+            'Same tree, expiry exercise only',
+          ) +
+          metric(
+            'Early exercise premium',
+            cash(t.price - E.tree({ ...p, american: false }).price),
+            'American minus European',
+            green,
+          ),
+      )
+    : metrics(
+        metric('Black–Scholes', cash(b.price), 'Analytical benchmark') +
+          metric(
+            'Binomial tree',
+            cash(t?.price),
+            t ? num(p.steps, 0) + ' steps · ' + diff(t) : 'Check tree calibration',
+            sky,
+          ) +
+          metric(
+            'Monte Carlo',
+            cash(m?.price),
+            m ? num(p.paths, 0) + ' paths · ' + diff(m) : 'Simulating…',
+            violet,
+          ),
+      );
+  return (
+    cards +
+    grid(payoffChart() + convergencePanel(), 'wide') +
+    greeks() +
+    legsPanel() +
+    details(
+      'Position calculations & model assumptions',
+      math(
+        'Units = ' +
+          p.position +
+          ' × ' +
+          p.contracts +
+          ' × ' +
+          p.multiplier +
+          ' = ' +
+          units() +
+          '\nPosition value = ' +
+          units() +
+          ' × ' +
+          cash(price(), 6) +
+          ' ≈ ' +
+          cash(price() * units(), 2) +
+          '\nExpiry P&L = units × (payoff − ' +
+          cash(entry()) +
+          ')',
+      ) +
+        '<p>Unit values use the long payoff. ' +
+        source() +
+        ' sets the entry price unless you supply a premium. P&L excludes financing, fees and prior exercise. The amber dashed curve, when shown, reprices today with time and volatility held fixed.</p>' +
+        '<p>Use the model tabs for substituted pricing formulas, node replication, simulation intervals and implied volatility.</p>',
+    )
+  );
+}
+function unavailable(kind) {
+  return panel(
+    kind,
+    '<p>' +
+      (p.american
+        ? 'Early exercise is priced by backward induction in the binomial tree.'
+        : 'This path-dependent contract is priced using Monte Carlo with discrete observations.') +
+      '</p><div class="inline">' +
+      goto(p.american ? 'tree' : 'mc', 'View applicable model') +
+      act('vanilla', 'Switch to European vanilla', 'button') +
+      '</div>',
+  );
+}
+function treeView() {
+  if (isPath()) return unavailable('Binomial tree');
+  if (!t)
+    return panel(
+      'Invalid lattice',
+      '<p>Adjust the factors or step count in Pricing inputs.</p>' +
+        act('crr', 'Use CRR factors', 'button'),
+    );
+  const { steps: n } = p,
+    first = Math.min(ui.start, Math.max(0, n - 5)),
+    last = Math.min(first + 5, n);
+  const center = Math.min(first, ui.center),
+    data = E.tree(p, n, last - first, first);
+  const count = last - first + 1,
+    dx = 161,
+    dy = 83,
+    W = Math.max(300, (count - 1) * dx + 166),
+    H = 69 + (last - first + 1) * dy;
+  const xy = (i, j) => [83 + (i - first) * dx, H / 2 + 15 + (j - center - (i - first) / 2) * dy];
+  let links = '',
+    boxes = '';
+  for (let i = first; i <= last; i++) {
+    links +=
+      '<text x="' +
+      xy(i, 0)[0] +
+      '" y="26" text-anchor="middle" font-size="12" fill="#a9b4c7">Step ' +
+      i +
+      '</text>';
+    for (let j = center; j <= center + i - first; j++) {
+      const item = data.rows[i][j],
+        [x, y] = xy(i, j);
+      if (i < last)
+        for (const child of [j, j + 1]) {
+          const [a, c] = xy(i + 1, child);
+          links +=
+            '<path d="M' +
+            (x + 55) +
+            ' ' +
+            y +
+            'L' +
+            (a - 55) +
+            ' ' +
+            c +
+            '" stroke="#47546a" stroke-width="1.7"/>';
+        }
+      boxes +=
+        '<g class="node" tabindex="0" role="button" aria-label="Step ' +
+        i +
+        ', ' +
+        j +
+        ' down moves" data-node="' +
+        i +
+        ',' +
+        j +
+        '" transform="translate(' +
+        x +
+        ' ' +
+        y +
+        ')"><rect x="-58" y="-30" width="116" height="60" rx="7" fill="' +
+        (item.exercise ? '#173930' : '#1c2430') +
+        '" stroke="' +
+        (item.exercise ? green : '#47546a') +
+        '"/><g font-family="Consolas,monospace" text-anchor="middle" font-size="14">' +
+        (ui.node === 'option'
+          ? ''
+          : '<text y="' +
+            (ui.node === 'both' ? -4 : 5) +
+            '" fill="#d9e4f3">' +
+            cash(item.x, 2) +
+            '</text>') +
+        (ui.node === 'stock'
+          ? ''
+          : '<text y="' +
+            (ui.node === 'both' ? 17 : 5) +
+            '" fill="' +
+            (item.exercise ? green : amber) +
+            '">' +
+            cash(item.value, 3) +
+            '</text>') +
+        '</g></g>';
+    }
+  }
+  treeData = { ...data, selected: first + ',' + center };
+  const nav =
+    n <= 5
+      ? ''
+      : '<div class="inline">' +
+        act('earlier', '← Earlier', 'button small') +
+        '<label>Start <input style="width:70px;height:30px" type="number" id="start" min="0" max="' +
+        (n - 5) +
+        '" value="' +
+        first +
+        '"></label><label>Down moves <input type="number" style="width:70px;height:30px" id="center" min="0" max="' +
+        first +
+        '" value="' +
+        center +
+        '"></label>' +
+        act('later', 'Later →', 'button small') +
+        '</div>';
+  return (
+    metrics(
+      metric(
+        'Tree value',
+        cash(t.price),
+        num(n, 0) + ' steps · ' + (p.manual ? 'Manual' : 'CRR'),
+        sky,
+      ) +
+        metric('Risk-neutral up', pct(t.prob), 'Down ' + pct(1 - t.prob)) +
+        metric(
+          'Root delta',
+          num(t.root.exercise ? p.side : t.root.delta),
+          'Shares per unit',
+          green,
+        ),
+    ) +
+    panel(
+      'Price lattice',
+      '<div class="treebox"><svg width="' +
+        W +
+        '" height="' +
+        H +
+        '">' +
+        links +
+        boxes +
+        '</svg></div>' +
+        stats([
+          ['Up factor', num(t.u, 6)],
+          ['Down factor', num(t.d, 6)],
+          ['Δt', num(t.dt, 6) + ' yr'],
+          ['Discount', num(t.disc, 6)],
+        ]),
+      seg(
+        'node',
+        [
+          ['both', 'Both'],
+          ['stock', 'Stock'],
+          ['option', 'Option'],
+        ],
+        true,
+      ),
+      'Select a node · Stock above option · Green marks early exercise',
+    ) +
+    (nav
+      ? '<div class="inline" style="justify-content:space-between;flex-wrap:wrap">' +
+        nav +
+        '<small>Five-step window of the full ' +
+        n +
+        '-step tree</small></div>'
+      : '') +
+    '<div id="node-detail"></div>' +
+    details(
+      'Calibration & risk-neutral probability',
+      math(
+        'Δt = T / n = ' +
+          p.time +
+          ' / ' +
+          n +
+          ' = ' +
+          num(t.dt, 7) +
+          '\n' +
+          (p.manual
+            ? 'User-specified u and d'
+            : 'u = exp(σ√Δt) = ' + num(t.u, 7) + '      d = 1 / u = ' + num(t.d, 7)) +
+          '\np = [exp((r − q)Δt) − d] / (u − d)\n  = [' +
+          num(Math.exp((p.rate - p.yield) * t.dt), 7) +
+          ' − ' +
+          num(t.d, 7) +
+          '] / (' +
+          num(t.u, 7) +
+          ' − ' +
+          num(t.d, 7) +
+          ') = ' +
+          num(t.prob, 7),
+      ),
+    ) +
+    legsPanel()
+  );
+}
+function pickNode(key) {
+  const [i, j] = key.split(',').map(Number);
+  const item = treeData.rows[i][j],
+    { x, value, hold, immediate, delta, bond, exercise, end, upper, lower } = item;
+  $$('.node rect').forEach((r) => {
+    r.style.stroke = r.parentNode.dataset.node === key ? amber : '';
+    r.style.strokeWidth = r.parentNode.dataset.node === key ? 2.5 : '';
+  });
+  let out = stats([
+    ['Stock', cash(x)],
+    ['Option', cash(value)],
+    ['Immediate payoff', cash(immediate)],
+    ['Continuation', cash(hold)],
+  ]);
+  out += math(
+    'S = S₀ × u^' +
+      (i - j) +
+      ' × d^' +
+      j +
+      ' = ' +
+      cash(x, 6) +
+      '\nPayoff = ' +
+      L()
+        .map(
+          ([s, k, n]) =>
+            n + ' × max(' + (s === 1 ? num(x, 4) + ' − ' + k : k + ' − ' + num(x, 4)) + ', 0)',
+        )
+        .join(' + ') +
+      ' = ' +
+      cash(immediate),
+  );
+  if (!end)
+    out +=
+      math(
+        'Hold = exp(−rΔt) × [pVᵤ + (1 − p)Vᵈ]\n     = ' +
+          num(t.disc, 6) +
+          ' × [' +
+          num(t.prob, 6) +
+          ' × ' +
+          num(upper, 6) +
+          ' + ' +
+          num(1 - t.prob, 6) +
+          ' × ' +
+          num(lower, 6) +
+          '] = ' +
+          cash(hold, 6) +
+          (p.american
+            ? '\nValue = max(' + num(immediate, 6) + ', ' + num(hold, 6) + ') = ' + cash(value, 6)
+            : ''),
+      ) +
+      '<h3>Replicating the continuation value</h3>' +
+      math(
+        'Δ = exp(−qΔt) × (Vᵤ − Vᵈ) / [S(u − d)] = ' +
+          num(delta, 6) +
+          ' shares\nB = exp(−rΔt) × (uVᵈ − dVᵤ) / (u − d) = ' +
+          cash(bond, 6) +
+          '\nΔS + B = ' +
+          num(delta, 6) +
+          ' × ' +
+          num(x, 4) +
+          ' + (' +
+          num(bond, 6) +
+          ') ≈ ' +
+          cash(hold, 6),
+      );
+  $('#node-detail').innerHTML = panel(
+    'Step ' + i + ' · ' + (i - j) + ' up, ' + j + ' down',
+    out,
+    '<b class="amber">' + (end ? 'Maturity' : exercise ? 'Exercise early' : 'Continue') + '</b>',
+  );
+}
+function monte(summary = false) {
+  if (p.american) return unavailable('Monte Carlo');
+  if (!m)
+    return panel(
+      'Simulating ' + num(p.paths, 0) + ' paths',
+      '<p>Generating risk-neutral paths in the browser…</p>',
+    );
+  const obs =
+    {
+      asian:
+        'Arithmetic mean over ' +
+        p.dates +
+        ' equally spaced dates after today, including maturity.',
+      lookback: 'Fixed strike. Calls use the maximum and puts the minimum, including today.',
+      barrier:
+        'Zero rebate · ' +
+        p.knock +
+        ' at ' +
+        cash(p.barrier, 2) +
+        ' · Observed today and at each step.',
+    }[p.product] || 'Risk-neutral geometric Brownian motion · ' + p.dates + ' intervals';
+  const lines = m.sample.map((a, i) =>
+    series(
+      'Path ' + (i + 1),
+      [sky, green, violet, amber][i % 4],
+      a.map((v, j) => [j, v]),
+      { width: i < 2 ? 2 : 1.25, opacity: i < 2 ? 0.96 : 0.41, silent: i >= 4 },
+    ),
+  );
+  if (p.product === 'barrier')
+    lines.push(
+      series(
+        'Barrier',
+        red,
+        [
+          [0, p.barrier],
+          [p.dates, p.barrier],
+        ],
+        { dash: true },
+      ),
+    );
+  const pathPanel = panel(
+    'Simulated paths',
+    chart(lines, { x: 'Step', animate: true }) + posStats(),
+    act('rerun', icon('play') + 'Replay', 'button small'),
+    obs,
+  );
+  const ss = [series('Running price', violet, m.trace, { fill: true })];
+  if (b)
+    ss.push(
+      series(
+        'Black–Scholes',
+        amber,
+        [
+          [m.trace[0][0], b.price],
+          [p.paths, b.price],
+        ],
+        { dash: true },
+      ),
+    );
+  const convergence = panel(
+    'Estimate convergence',
+    legend(ss) +
+      chart(ss, { x: 'Paths' }) +
+      stats([
+        ['Positive payoffs', pct(m.positive / p.paths)],
+        ['Seed', p.seed],
+      ]),
+    '',
+    'Option value vs. number of paths',
+  );
+  const dist = (data, title, color) =>
+    panel(
+      title,
+      chart([series('Count', color, data)], {
+        x: 'USD · bin midpoint',
+        bars: true,
+        zero: true,
+        height: 214,
+      }),
+      '',
+      'Number of paths per price interval',
+    );
+  const sd = m.se === 0 ? 'No variation observed. Increase sampling.' : 'Approx. 95% interval';
+  return (
+    metrics(
+      metric(
+        'Monte Carlo',
+        cash(m.price),
+        num(p.paths, 0) + ' paths · ' + (p.paired ? 'Antithetic' : 'Standard'),
+        violet,
+      ) +
+        metric(
+          'Standard error',
+          cash(m.se),
+          num(m.k, 0) + ' independent ' + (p.paired ? 'pairs' : 'paths'),
+          sky,
+        ) +
+        metric('95% interval', m.se === 0 ? '—' : num(m.lo, 3) + ' – ' + num(m.hi, 3), sd, green),
+    ) +
+    grid(pathPanel + convergence, 'wide') +
+    grid(
+      dist(m.terminal, 'Terminal stock prices', sky) + dist(m.pay, 'Payoff distribution', green),
+    ) +
+    details(
+      'Path generation & confidence interval',
+      '<p>' +
+        obs +
+        '</p>' +
+        math(
+          'Sᵢ₊₁ = Sᵢ exp[(r − q − σ²/2)Δt + σ√Δt Zᵢ]\nΔt = ' +
+            p.time +
+            ' / ' +
+            p.dates +
+            ' = ' +
+            num(p.time / p.dates, 7) +
+            ' yr\nS₁ = ' +
+            p.spot +
+            ' × exp(' +
+            num(((p.rate - p.yield - (p.vol * p.vol) / 2) * p.time) / p.dates, 7) +
+            ' + ' +
+            num(p.vol * Math.sqrt(p.time / p.dates), 7) +
+            ' Z₁)\nV = exp(−rT) × mean(payoff) = ' +
+            cash(m.price, 6) +
+            '\nSE = sample SD / √' +
+            m.k +
+            ' = ' +
+            num(m.se, 6) +
+            (m.se ? '\n95% interval ≈ ' + num(m.price, 6) + ' ± 1.96 × ' + num(m.se, 6) : ''),
+        ) +
+        '<p>Antithetic sampling averages paths generated by Z and −Z before computing the standard error. The interval describes sampling uncertainty only. A rare payoff may be missed entirely. The paths chart displays 36 paths, with four available on hover.</p>',
+    ) +
+    (summary
+      ? details(
+          'Contract & estimator',
+          '<p>Exercise occurs at maturity. Payoff depends on the path, so the terminal spot alone cannot determine P&L. Adjust observations and paths in Pricing inputs to examine sensitivity.</p>',
+        )
+      : '')
+  );
+}
+
+function greekChart() {
+  const k = ui.sensitivity,
+    seriesName = k === 'price' ? 'Option value' : greekNames[k][1];
+  const span = Math.min(0.85, Math.max(0.3, Math.abs(p.strike / p.spot - 1) * 1.3));
+  const xs = axis(
+    Math.max(0.00001, Math.min(p.strike * 0.8, p.spot * (1 - span))),
+    Math.max(p.strike * 1.2, p.spot * (1 + span)),
+    100,
+  );
+  const ss = [
+    series(
+      seriesName,
+      amber,
+      xs.map((spot) => [spot, E.bs({ ...p, spot })[k]]),
+      { fill: true },
+    ),
+  ];
+  return panel(
+    seriesName + ' vs. spot',
+    chart(ss, { x: 'Spot', markers: [[p.spot, 'Spot', sky]] }),
+    select('sensitivity', {
+      price: 'Price',
+      delta: 'Delta',
+      gamma: 'Gamma',
+      vega: 'Vega',
+      theta: 'Theta',
+      rho: 'Rho',
+    }),
+    'Per long unit · Other inputs held constant',
+  );
+}
+function blackScholes() {
+  if (!b) return unavailable('Black–Scholes');
+  const A = E.bsLeg(p, 1, p.strike),
+    P = E.bsLeg(p, -1, p.strike),
+    l = b.parts[0];
+  const implied = E.iv(p, p.premium),
+    intr = E.payoff(L(), p.spot),
+    D = Math.exp(-p.yield * p.time),
+    B = Math.exp(-p.rate * p.time);
+  const ivNote =
+    p.premium === null
+      ? 'Enter an observed option premium in Pricing inputs.'
+      : implied === null
+        ? 'No positive IV within the solver range (up to 1,000%).'
+        : 'Volatility that reproduces the entered premium.';
+  const debug = b.parts
+    .map((x, i) =>
+      math(
+        'Leg ' +
+          (i + 1) +
+          ' · ' +
+          x.n +
+          ' × ' +
+          type(x.s) +
+          ' at ' +
+          x.k +
+          '\nd₁ = [ln(S/K) + (r − q + σ²/2)T] / (σ√T)\n   = [ln(' +
+          p.spot +
+          '/' +
+          x.k +
+          ') + (' +
+          p.rate +
+          ' − ' +
+          p.yield +
+          ' + ' +
+          p.vol +
+          '²/2) × ' +
+          p.time +
+          '] / (' +
+          p.vol +
+          '√' +
+          p.time +
+          ') = ' +
+          num(x.d1, 6) +
+          '\nd₂ = d₁ − σ√T = ' +
+          num(x.d2, 6) +
+          '\nN(d₁) = ' +
+          num(E.N(x.d1), 6) +
+          '   N(d₂) = ' +
+          num(E.N(x.d2), 6) +
+          '\n' +
+          (x.s === 1
+            ? 'C = S exp(−qT) N(d₁) − K exp(−rT) N(d₂)'
+            : 'P = K exp(−rT) N(−d₂) − S exp(−qT) N(−d₁)') +
+          '\n  = ' +
+          (x.s === 1
+            ? num(p.spot * D, 6) +
+              ' × ' +
+              num(E.N(x.d1), 6) +
+              ' − ' +
+              num(x.k * B, 6) +
+              ' × ' +
+              num(x.itm, 6)
+            : num(x.k * B, 6) +
+              ' × ' +
+              num(x.itm, 6) +
+              ' − ' +
+              num(p.spot * D, 6) +
+              ' × ' +
+              num(E.N(-x.d1), 6)) +
+          ' = ' +
+          cash(x.price, 6),
+      ),
+    )
+    .join('');
+  return (
+    metrics(
+      metric('Theoretical value', cash(b.price), title() + ' · per unit') +
+        metric('Intrinsic value', cash(intr), 'At current spot', sky) +
+        metric('Time value', cash(b.price - intr), 'Price minus intrinsic', green),
+    ) +
+    greeks() +
+    legsPanel() +
+    grid(
+      greekChart() +
+        panel(
+          'Pricing inputs & outputs',
+          (strategy()
+            ? '<p>Leg-specific values appear in the expanded calculations below.</p>'
+            : table(
+                ['Variable', 'Value'],
+                [
+                  ['d₁', num(l.d1, 6)],
+                  ['d₂', num(l.d2, 6)],
+                  ['N(d₁)', num(E.N(l.d1), 6)],
+                  ['N(d₂)', num(E.N(l.d2), 6)],
+                  ['Risk-neutral ITM', pct(l.itm)],
+                  ['Implied volatility', implied === null ? '—' : pct(implied, 3)],
+                ],
+              ) +
+              '<p class="muted">' +
+              ivNote +
+              '</p>') + posStats(),
+        ),
+      'wide',
+    ) +
+    details(
+      'Black–Scholes calculations',
+      debug +
+        math(
+          'Net option price = ' +
+            b.parts.map((x) => x.n + ' × ' + num(x.price, 6)).join(' + ') +
+            ' = ' +
+            cash(b.price, 6),
+        ),
+      true,
+    ) +
+    details(
+      'Put–call parity at strike ' + cash(p.strike, 2),
+      math(
+        'C − P = S exp(−qT) − K exp(−rT)\n' +
+          num(A.price, 6) +
+          ' − ' +
+          num(P.price, 6) +
+          ' = ' +
+          num(p.spot * D, 6) +
+          ' − ' +
+          num(p.strike * B, 6) +
+          '\nResidual = ' +
+          num(A.price - P.price - p.spot * D + p.strike * B, 8),
+      ) +
+        '<p>This is a model consistency check at the input strike. Implied volatility uses bisection on the entered premium for a single vanilla option.</p>',
+    ) +
+    details(
+      'Greek formulas and units',
+      b.parts
+        .map((x) =>
+          math(
+            'K = ' +
+              x.k +
+              '    s = ' +
+              x.s +
+              ' (call +1, put −1)\nD = exp(−qT) = ' +
+              num(D, 6) +
+              '    B = exp(−rT) = ' +
+              num(B, 6) +
+              '\nΔ = sD N(sd₁) = ' +
+              num(x.delta, 6) +
+              '\nΓ = D φ(d₁)/(Sσ√T) = ' +
+              num(x.gamma, 6) +
+              '\nVega = SD φ(d₁)√T / 100 = ' +
+              num(x.vega, 6) +
+              '\nΘ = [−SD φ(d₁)σ/(2√T) + qSΔ − srKB N(sd₂)] / 365 = ' +
+              num(x.theta, 6) +
+              '\nρ = sKTB N(sd₂) / 100 = ' +
+              num(x.rho, 6),
+          ),
+        )
+        .join(''),
+    )
+  );
+}
+function sensitivity() {
+  if (p.american && p.manual)
+    return panel(
+      'Sensitivity analysis',
+      '<p>Manual multipliers do not respond to volatility changes. Switch to a volatility-calibrated tree.</p>' +
+        act('crr', 'Use CRR factors', 'button'),
+    );
+  const n = p.american || isPath() ? 10 : 20;
+  const xs = axis(0.7 * p.spot, 1.3 * p.spot, n),
+    vs = axis(0.5 * p.vol, 1.5 * p.vol, n);
+  let coarse = false;
+  function value(spot, vol) {
+    if (!p.american) return E.bs({ ...p, spot, vol }).price;
+    try {
+      return E.tree({ ...p, spot, vol }, Math.min(p.steps, 120)).price;
+    } catch (e) {
+      coarse = true;
+      return NaN;
+    }
+  }
+  const pathCount = Math.min(p.paths, 3000);
+  const sims = isPath() ? vs.map((vol) => E.mc({ ...p, vol, paths: pathCount }, true, xs)) : null;
+  const matrix = sims ? sims.map((row) => row.means) : vs.map((v) => xs.map((x) => value(x, v)));
+  if (coarse)
+    return panel(
+      'Scenario grid',
+      '<p>At least one scenario violates the CRR no-arbitrage condition. Increase tree steps or adjust the input range.</p>',
+    );
+  scenario = [xs, vs, matrix];
+  const data = matrix.flat(),
+    lo = Math.min(...data),
+    hi = Math.max(...data),
+    mid = n / 2;
+  const sub =
+    (sims
+      ? 'Monte Carlo · ' + num(pathCount, 0) + ' shared paths per cell'
+      : p.american
+        ? 'American CRR · ' + Math.min(p.steps, 120) + ' steps'
+        : 'Black–Scholes') + ' · USD per long unit';
+  const indices = Array.from({ length: 6 }, (_, i) => (i * n) / 5);
+  indices.splice(3, 0, mid);
+  let heat =
+    '<div class="tablewrap"><table class="heat"><thead><tr><th>Vol / Spot</th>' +
+    indices.map((i) => '<th>' + cash(xs[i], 2) + '</th>').join('') +
+    '</tr></thead><tbody>';
+  for (const j of [...indices].reverse()) {
+    heat +=
+      '<tr><td>' +
+      pct(vs[j], 1) +
+      '</td>' +
+      indices
+        .map((i) => {
+          const v = matrix[j][i],
+            f = (v - lo) / (hi - lo || 1);
+          return (
+            '<td class="' +
+            (i === mid && j === mid ? 'center' : '') +
+            '" style="background:rgba(32,184,160,' +
+            (0.055 + 0.52 * f) +
+            ')">' +
+            num(v, 3) +
+            '</td>'
+          );
+        })
+        .join('') +
+      '</tr>';
+  }
+  heat += '</tbody></table></div>';
+  return (
+    panel(
+      'Price heatmap',
+      heat +
+        (sims
+          ? '<p>Common random numbers across cells. Center standard error ' +
+            cash(sims[mid].errors[mid]) +
+            '. Maximum standard error ' +
+            cash(Math.max(...sims.flatMap((x) => x.errors))) +
+            '. Estimates use up to 3,000 paths to keep the grid responsive. Small samples may miss rare events.</p>'
+          : '') +
+        stats([
+          ['Grid minimum', cash(lo)],
+          ['Center', cash(matrix[mid][mid])],
+          ['Grid maximum', cash(hi)],
+        ]),
+      '',
+      sub + ' · Center outlined in amber',
+    ) +
+    panel(
+      'Price surface',
+      '<div id="surface" tabindex="0" class="surface"></div>' +
+        stats([
+          ['Spot', cash(xs[0], 2) + ' – ' + cash(xs[n], 2)],
+          ['Volatility', pct(vs[0]) + ' – ' + pct(vs[n])],
+        ]),
+      '<small>Drag to rotate · Hover for a sample</small>',
+      sub + ' · Blue to gold indicates low to high values',
+    ) +
+    (b ? greekChart() : '')
+  );
+}
+function hedging() {
+  if (!risk)
+    return panel(
+      'Path-dependent risk',
+      '<p>Hedge ratios here use analytical Greeks or tree replication. For path-dependent payoffs, use the simulation grid to compare changes in spot and volatility. Gamma estimates can be unstable near a barrier.</p><div class="inline">' +
+        goto('risk', 'View simulation grid') +
+        act('vanilla', 'Switch to European vanilla', 'button') +
+        '</div>',
+    );
+  const H = {
+    ...p,
+    american: false,
+    product: 'vanilla',
+    side: ui.hSide,
+    strike: ui.hStrike,
+    time: ui.hTime,
+    vol: ui.hVol,
+  };
+  const h = E.bs(H),
+    mult = ui.hMultiplier,
+    book = E.hedge(risk, units(), h, mult);
+  const can = book.lots !== null && risk.gamma !== null;
+  const action = (x, unit) =>
+    Math.abs(x) < 1e-9 ? 'No trade' : (x > 0 ? 'Buy ' : 'Sell ') + num(Math.abs(x), 3) + ' ' + unit;
+  const moves = axis(-10, 10, 60);
+  const change = (dx) => book.delta * dx + 0.5 * book.gamma * dx * dx;
+  const lines = [
+    series(
+      'Unhedged',
+      amber,
+      moves.map((x) => [x, change((x * p.spot) / 100)]),
+    ),
+  ];
+  if (risk.gamma !== null)
+    lines.push(
+      series(
+        'Delta hedged',
+        sky,
+        moves.map((x) => [x, 0.5 * book.gamma * ((x * p.spot) / 100) ** 2]),
+      ),
+    );
+  if (can)
+    lines.push(
+      series(
+        'Delta–gamma hedged',
+        green,
+        [
+          [-10, 0],
+          [10, 0],
+        ],
+        { dash: true },
+      ),
+    );
+  return (
+    metrics(
+      metric('Position delta', num(book.delta, 3), 'Share equivalents') +
+        metric(
+          'Position gamma',
+          risk.gamma === null ? '—' : num(book.gamma, 4),
+          'Delta change per $1',
+          sky,
+        ) +
+        metric('Delta-only hedge', signed(-book.delta, 3), 'Shares · positive means buy', green),
+    ) +
+    panel(
+      'Hedge instrument',
+      '<div class="layout">' +
+        field('hStrike') +
+        field('hTime') +
+        field('hVol') +
+        field('hMultiplier') +
+        '</div>' +
+        stats([
+          ['Hedge value', cash(h.price)],
+          ['Delta', num(h.delta, 6)],
+          ['Gamma', num(h.gamma, 6)],
+        ]),
+      seg(
+        'hSide',
+        [
+          [1, 'Call'],
+          [-1, 'Put'],
+        ],
+        true,
+      ),
+      'European vanilla on the same underlying · Independent maturity and volatility',
+    ) +
+    panel(
+      'Delta–gamma hedge',
+      can
+        ? '<p><strong class="amber">' +
+            action(book.lots, 'hedge contracts') +
+            '</strong> and <strong class="sky">' +
+            action(book.stock, 'shares').toLowerCase() +
+            '</strong> against the original position.</p>' +
+            math(
+              'Contracts = −Γbook / (Γhedge × multiplier)\n          = −(' +
+                num(book.gamma, 6) +
+                ') / (' +
+                num(h.gamma, 7) +
+                ' × ' +
+                mult +
+                ') = ' +
+                num(book.lots, 5) +
+                '\nShares = −(Δbook + contracts × multiplier × Δhedge)\n       = −(' +
+                num(book.delta, 5) +
+                ' + ' +
+                num(book.lots, 5) +
+                ' × ' +
+                mult +
+                ' × ' +
+                num(h.delta, 5) +
+                ') ≈ ' +
+                num(book.stock, 5),
+            ) +
+            stats([
+              ['Nearest whole contracts', num(Math.round(book.lots), 0)],
+              ['Rebalanced shares', num(-book.delta - Math.round(book.lots) * mult * h.delta, 3)],
+              ['Remaining gamma', num(book.gamma + Math.round(book.lots) * mult * h.gamma, 5)],
+            ])
+        : '<p>Use at least two tree steps and a hedge with nonzero gamma, usually closer to the money.</p>',
+    ) +
+    (risk.gamma === null
+      ? ''
+      : panel(
+          'Local P&L approximation',
+          legend(lines) +
+            chart(lines, { x: 'Spot change (%)', zero: true }) +
+            '<p>ΔV ≈ Δ × ΔS + ½ Γ × ΔS². Fractional sizing cancels both terms locally. Actual outcomes also depend on higher-order effects, volatility, time, costs and discrete rebalancing.</p>',
+          '',
+          'Position P&L in USD vs. spot move (%) · Instantaneous, constant volatility',
+        ))
+  );
+}
+
+function modal(html) {
+  $('#inner').innerHTML = html;
+  $('#dialog').showModal();
+}
+function methods() {
+  modal(
+    '<h2>Using Options Desk</h2><p>Change a field and press Enter or move focus to update. Each option price is for one long unit. Position metrics include the direction, contracts and multiplier.</p>' +
+      '<h3>Market inputs</h3><p>Spot and strike use dollars. Time is in years. Rates and dividend yield are continuously compounded. Volatility is annualized. Manual inputs are always available. A ticker lookup replaces only spot and volatility.</p>' +
+      '<h3>Model selection</h3><p>Black–Scholes, CRR and risk-neutral simulation compare European vanilla options and multi-leg strategies. American options use the tree. Asian, barrier and fixed-strike lookback options use discrete Monte Carlo monitoring.</p>' +
+      '<h3>Strategy definitions</h3><p>Straddle pairs a call and put at K. Strangle buys a put at K − width and a call at K + width. Vertical buys at K and sells at K + width for calls or K − width for puts. Butterfly buys the two wings and sells twice the center. Short reverses every leg.</p>' +
+      '<h3>Simulation settings</h3><p>Set the seed for a reproducible sample. Antithetic sampling needs an even count. Each run is limited to 24 million simulated steps. The chart illustrates paths under risk-neutral assumptions, not forecasts.</p>' +
+      '<h3>Limitations</h3><p>Constant rates, yield and volatility. No taxes, slippage or transaction costs. Tree convergence may oscillate. A sample interval does not cover pricing-model risk. This tool is for education.</p>',
+  );
+}
+function setupKey() {
+  modal(
+    '<h2>Market data</h2><p>AAPL works with the Twelve Data demo. For other US tickers, enter your own <a target="_blank" rel="noreferrer" href="https://twelvedata.com/">Twelve Data</a> key. Coverage and delays depend on the plan.</p>' +
+      '<p>The browser sends the ticker and key directly to Twelve Data. The app keeps your key in memory for this tab only. Exports exclude it.</p><label class="field">API key<input id="api" type="password" autocomplete="off" placeholder="Optional for AAPL" maxlength="140"></label>' +
+      '<p>Lookup uses the most recent daily close and annualizes the sample volatility of the last 30 available daily log returns using 252 trading days. Check for corporate actions and incomplete days.</p><div class="flex">' +
+      act('savekey', 'Use key', 'button primary') +
+      act('clearkey', 'Clear key', 'button') +
+      '</div>',
+  );
+}
+async function lookup(event) {
+  event.preventDefault();
+  const symbol = $('#quote input').value.trim().toUpperCase() || 'AAPL';
+  const id = ++quoteJob;
+  if (!/^[A-Z][A-Z0-9.-]{0,14}$/.test(symbol)) {
+    $('#feed').textContent = 'Enter a valid US stock symbol.';
+    return;
+  }
+  ticker = symbol;
+  $('#quote input').value = symbol;
+  if (!apiKey && symbol !== 'AAPL') {
+    $('#feed').textContent = 'Add a Twelve Data key for ' + symbol + ' or use AAPL for the demo.';
+    setupKey();
+    return;
+  }
+  const showMsg = (s) => {
+    if (id === quoteJob) $('#feed').textContent = s;
+  };
+  showMsg('Loading ' + symbol + '…');
+  const controller = new AbortController(),
+    timeout = setTimeout(() => controller.abort(), 12000);
+  try {
+    const url = new URL('https://api.twelvedata.com/time_series');
+    url.search = new URLSearchParams({
+      symbol,
+      interval: '1day',
+      outputsize: 31,
+      apikey: apiKey || 'demo',
+    });
+    const response = await fetch(url, {
+      signal: controller.signal,
+      cache: 'no-store',
+      referrerPolicy: 'no-referrer',
+    });
+    const data = await response.json();
+    if (id !== quoteJob) return;
+    if (!response.ok || !data.values || data.values.length < 31 || data.meta.currency !== 'USD')
+      throw Error();
+    const closes = data.values.map((v) => Number(v.close)),
+      returns = closes.slice(1).map((v, i) => Math.log(closes[i] / v));
+    const mean = returns.reduce((x, y) => x + y) / returns.length;
+    const vol = Math.sqrt(
+      (252 * returns.reduce((s, r) => s + (r - mean) ** 2, 0)) / (returns.length - 1),
+    );
+    if (!(vol >= 0.0001 && vol <= 5 && closes[0] >= 0.001 && closes[0] <= 1e6)) throw Error();
+    p.spot = closes[0];
+    p.vol = +vol.toFixed(8);
+    quoted =
+      symbol +
+      ' · ' +
+      data.values[0].datetime +
+      ' · Daily close & 30-session volatility · Twelve Data. Strike unchanged.';
+    sidebar();
+    calculate();
+  } catch (err) {
+    showMsg(
+      'Quote unavailable. Check symbol, plan, rate limit or connection. Inputs unchanged. ' +
+        quoted,
+    );
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+function download() {
+  const rows = [['Section', 'Item', 'Value', 'Detail']];
+  const add = (section, item, value, detail = '') => rows.push([section, item, value, detail]);
+  for (const [k, v] of Object.entries(p))
+    add('Inputs', k, v ?? '', meta[k]?.[3] === '%' ? 'decimal' : '');
+  if (quoted) add('Market data', 'Source', quoted);
+  if (m)
+    for (const k of ['price', 'se', 'lo', 'hi', 'k', 'positive'])
+      add('Monte Carlo', k, m[k], m.se === 0 ? 'No observed variation' : '');
+  if (t) {
+    for (const k of ['price', 'u', 'd', 'prob', 'dt', 'disc']) add('Tree', k, t[k]);
+    if (p.american)
+      add('Tree', 'early exercise premium', t.price - E.tree({ ...p, american: false }).price);
+    if (tab === 'tree') {
+      const all = p.steps <= 150 ? E.tree(p, p.steps, p.steps) : treeData;
+      add('Lattice', 'scope', p.steps <= 150 ? 'all nodes' : 'root and visible levels');
+      rows.push([
+        'Step',
+        'Down moves',
+        'Stock',
+        'Option',
+        'Intrinsic',
+        'Hold',
+        'Exercise',
+        'Delta (hold)',
+        'Bond (hold)',
+      ]);
+      all.rows.forEach((row) =>
+        row.forEach((c) =>
+          rows.push([c.i, c.j, c.x, c.value, c.immediate, c.hold, c.exercise, c.delta, c.bond]),
+        ),
+      );
+    }
+  }
+  if (risk)
+    for (const k of ['price', 'delta', 'gamma', 'theta', 'vega', 'rho'])
+      if (risk[k] != null) add(source(), k, risk[k]);
+  if (b) {
+    b.parts.forEach((l) =>
+      ['d1', 'd2', 'itm', 'delta', 'price'].forEach((k) =>
+        add(type(l.s) + ' ' + l.k, k, l[k], l.n + ' legs'),
+      ),
+    );
+    if (E.iv(p, p.premium) !== null) add('Black-Scholes', 'implied volatility', E.iv(p, p.premium));
+  }
+  add('Position', 'value', units() * price());
+  add('Position', 'quantity', units());
+  if (scenario) {
+    const [xs, vs, matrix] = scenario;
+    vs.forEach((v, j) =>
+      xs.forEach((s, i) => add('Sensitivity', s, matrix[j][i], 'Volatility ' + v)),
+    );
+  }
+  if (tab === 'hedge' && risk) {
+    const hedge = E.bsLeg({ ...p, time: ui.hTime, vol: ui.hVol }, ui.hSide, ui.hStrike);
+    const res = E.hedge(risk, units(), hedge, ui.hMultiplier);
+    for (const k of ['hStrike', 'hSide', 'hTime', 'hVol', 'hMultiplier'])
+      add('Hedge inputs', k, ui[k]);
+    add('Delta hedge', 'shares', -res.delta);
+    if (risk.gamma != null) {
+      add('Delta-gamma', 'contracts', res.lots);
+      add('Delta-gamma', 'shares', res.stock);
+    }
+  }
+  if (m && tab === 'mc') m.trace.forEach(([n, v]) => add('Convergence', n, v, 'paths'));
+  const text = rows
+    .map((row) => row.map((v) => '"' + String(v ?? '').replaceAll('"', '""') + '"').join(','))
+    .join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['\uFEFF' + text], { type: 'text/csv;charset=utf-8' }));
+  a.download = 'options-' + tab + '-' + p.product + '.csv';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+const actions = {
+  reset() {
+    stop();
+    quoteJob++;
+    p = { ...E.base };
+    ui = initialUI();
+    quoted = ticker = '';
+    sidebar();
+    calculate(true);
+  },
+  atm() {
+    p.strike = p.spot;
+    sidebar();
+    calculate();
+  },
+  mobile() {
+    $('#sidebar').classList.toggle('open');
+  },
+  keys: setupKey,
+  savekey() {
+    const key = $('#api').value.trim();
+    if (key) {
+      apiKey = key;
+      $('#dialog').close();
+      sidebar();
+      if (ticker) $('#quote').requestSubmit();
+    }
+  },
+  clearkey() {
+    apiKey = '';
+    quoteJob++;
+    $('#dialog').close();
+    sidebar();
+  },
+  rerun() {
+    redraw();
+  },
+  crr() {
+    p.manual = false;
+    sidebar();
+    calculate();
+  },
+  vanilla() {
+    p.product = 'vanilla';
+    p.american = false;
+    sidebar();
+    calculate();
+  },
+  earlier() {
+    ui.start = Math.max(0, ui.start - 5);
+    ui.center = Math.floor(ui.start / 2);
+    redraw();
+  },
+  later() {
+    ui.start = Math.min(p.steps - 5, ui.start + 5);
+    ui.center = Math.floor(ui.start / 2);
+    redraw();
+  },
+};
+function commitField(el) {
+  const k = el.dataset.field;
+  if (!k) return;
+  const e = meta[k],
+    target = k in p ? p : ui;
+  if (e && !el.validity.valid) {
+    const msg =
+      e[0] +
+      ' must be ' +
+      (integer.includes(k) ? 'a whole number ' : '') +
+      'between ' +
+      el.min +
+      ' and ' +
+      el.max +
+      '.';
+    if (target === ui) {
+      el.reportValidity();
+      el.value = target[k] * (e[3] === '%' ? 100 : 1);
+      return;
+    }
+    return invalid(msg);
+  }
+  if (e) target[k] = el.value === '' ? null : el.valueAsNumber / (e[3] === '%' ? 100 : 1);
+  else target[k] = el.value;
+  if (k === 'spot' || k === 'vol') {
+    quoted = '';
+    quoteJob++;
+    $('#feed').textContent = 'Manual inputs';
+  }
+  if (k === 'steps') ui.start = ui.center = 0;
+  if (k === 'product') {
+    p.american = false;
+    p.premium = null;
+    ui.conv = 'tree';
+    sidebar();
+  }
+  if (target === ui) redraw();
+  else calculate();
+}
+document.addEventListener('change', (ev) => {
+  const el = ev.target;
+  if (el.dataset.field) commitField(el);
+  if (el.id === 'start' || el.id === 'center') {
+    if (!el.validity.valid || !el.value) {
+      el.value = ui[el.id];
+      return;
+    }
+    ui[el.id] = +el.value;
+    if (el.id === 'start') ui.center = Math.floor(ui.start / 2);
+    redraw();
+  }
+});
+document.addEventListener('keydown', (e) => {
+  if (e.target.matches('input[type=number]') && e.key === 'Enter') e.target.blur();
+  if (e.target.dataset.node && (e.key === 'Enter' || e.key === ' ')) {
+    e.preventDefault();
+    pickNode(e.target.dataset.node);
+  }
+});
+document.addEventListener('click', (ev) => {
+  const btn = ev.target.closest('[data-set],[data-act],[data-node]');
+  if (!btn) return;
+  const { set, act, node, v } = btn.dataset;
+  if (node) {
+    pickNode(node);
+    return;
+  }
+  if (act) {
+    actions[act]();
+    return;
+  }
+  const model = set in p,
+    target = model ? p : ui;
+  target[set] =
+    typeof target[set] === 'boolean'
+      ? v === 'true'
+      : typeof target[set] === 'number'
+        ? Number(v)
+        : v;
+  if (model) {
+    if (set === 'american') ui.conv = 'tree';
+    sidebar();
+    calculate();
+  } else redraw();
+});
+$('nav').innerHTML = Object.entries(tabs)
+  .map(([k, name]) => '<a href="#' + k + '">' + icon(k) + name + '</a>')
+  .join('');
+$('#help').innerHTML = icon('help');
+$('#repo').innerHTML = icon('code');
+$('#help').onclick = $('#methods').onclick = methods;
+$('#export').innerHTML = icon('download') + 'Export CSV';
+$('#export').onclick = download;
+$('#run').onclick = () => calculate(true);
+window.addEventListener('hashchange', () => {
+  switchTab();
+  window.scrollTo(0, 0);
+});
+tab = Object.hasOwn(tabs, location.hash.slice(1)) ? location.hash.slice(1) : 'overview';
+sidebar();
+calculate();
+switchTab();

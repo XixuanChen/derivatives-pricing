@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#101215" />
+    <meta
+      name="description"
+      content="Compare option prices, inspect binomial trees, simulate paths and explore hedge exposures. All calculations run locally."
+    />
+    <title>Options Desk · Derivatives pricing</title>
+    <link rel="icon" href="assets/mark.svg" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header>
+      <a class="brand" href="#overview"
+        ><img src="assets/mark.svg" width="32" height="32" alt="" />Options<span>Desk</span></a
+      >
+      <nav aria-label="Pricing views"></nav>
+      <div class="tools">
+        <button
+          id="help"
+          class="icon"
+          aria-label="Guide and conventions"
+          title="Guide and conventions"
+        ></button>
+        <a
+          class="icon"
+          id="repo"
+          href="https://github.com/XixuanChen/derivatives-pricing"
+          target="_blank"
+          rel="noreferrer"
+          title="View source on GitHub"
+          aria-label="View source on GitHub"
+        ></a>
+      </div>
+    </header>
+    <div id="shell">
+      <aside id="sidebar" aria-label="Pricing inputs"></aside>
+      <main>
+        <div class="pagehead">
+          <div>
+            <div class="eyebrow" id="context"></div>
+            <h1></h1>
+          </div>
+          <div class="actions">
+            <button class="button" id="export">Export CSV</button
+            ><button id="run" class="button primary">Recalculate</button>
+          </div>
+        </div>
+        <div id="message" role="status"></div>
+        <section id="view" aria-label="Model results"></section>
+        <footer>
+          <span>Educational model estimates · USD · No trade execution</span
+          ><button class="link" id="methods">Assumptions &amp; methods</button>
+        </footer>
+      </main>
+    </div>
+    <dialog id="dialog">
+      <form method="dialog">
+        <button aria-label="Close dialog" class="icon" type="submit">×</button>
+      </form>
+      <div id="inner"></div>
+    </dialog>
+    <div id="tip" hidden></div>
+    <noscript>Enable JavaScript to use this pricing terminal.</noscript>
+    <script src="js/engine.js"></script>
+    <script src="js/charts.js"></script>
+    <script src="js/app.js"></script>
+  </body>
+</html>
