@@ -13,8 +13,60 @@ test('European benchmark and implied volatility', () => {
   near(put.price, 6.880408172);
   near(c.parts[0].itm, 0.304010063);
   near(E.iv(p, c.price), 0.2);
-  assert.equal(E.iv(p, 111), null);
+  for (const invalid of [111, null, NaN, Infinity]) assert.equal(E.iv(p, invalid), null);
   assert.equal(E.iv({ ...p, product: 'butterfly' }, 0.4), null);
+});
+
+test('pricing engines reject non-finite market data and invalid legs', () => {
+  for (const changes of [
+    { spot: NaN },
+    { strike: Infinity },
+    { time: 0 },
+    { vol: NaN },
+    { rate: -Infinity },
+    { yield: NaN },
+    { side: 0 },
+    { product: 'vertical', width: NaN },
+    { product: 'butterfly', width: p.strike },
+  ]) {
+    const input = { ...p, ...changes };
+    for (const price of [E.bs, E.tree, E.mc]) assert.throws(() => price(input), /finite/);
+  }
+  assert.throws(() => E.bsLeg(p, 1, NaN), /strike/);
+  assert.throws(() => E.tree({ ...p, manual: true, up: Infinity }), /factors/);
+  assert.throws(() => E.mc({ ...p, product: 'barrier', barrier: NaN }), /barrier/);
+  assert.throws(() => E.mc(p, true, [90, NaN]), /scenario/);
+});
+
+test('finite inputs that overflow cannot silently produce unusable prices or hedges', () => {
+  assert.throws(() => E.bs({ ...p, rate: -5000 }), /Non-finite/);
+  assert.throws(() => E.tree({ ...p, spot: Number.MAX_VALUE, steps: 1 }), /Non-finite/);
+  const input = { ...p, paths: 4, dates: 1 };
+  assert.throws(() => E.mc({ ...input, side: -1, rate: 5000 }), /Non-finite/);
+  assert.throws(() => E.mc({ ...input, rate: 4 }, true, [Number.MAX_VALUE]), /Non-finite/);
+  const hedge = { delta: 0.5, gamma: Number.MAX_VALUE };
+  assert.throws(() => E.hedge(E.bs(p), 100, hedge, 100), /Non-finite/);
+});
+
+test('zero sampled variation does not produce a spurious confidence interval', () => {
+  const m = E.mc({ ...p, product: 'barrier', knock: 'up-out', barrier: p.spot });
+  assert.equal(m.price, 0);
+  assert.equal(m.se, 0);
+  assert.equal(m.lo, null);
+  assert.equal(m.hi, null);
+});
+
+test('invalid counts and seeds are rejected before pricing', () => {
+  for (const invalid of [0, -1, 1.5, NaN, Infinity]) {
+    assert.throws(() => E.tree(p, invalid), /step count/);
+    assert.throws(() => E.mc({ ...p, dates: invalid }), /observation count/);
+    assert.throws(() => E.mc({ ...p, paths: invalid, paired: false }), /path count/);
+  }
+  for (const seed of [-1, 0.1, NaN, 2 ** 32]) assert.throws(() => E.mc({ ...p, seed }), /seed/);
+  assert.throws(() => E.mc({ ...p, paths: 2 }), /independent/);
+  assert.throws(() => E.mc({ ...p, paths: 1, paired: false }), /independent/);
+  assert.throws(() => E.mc({ ...p, dates: 500, paths: 50000 }), /24 million/);
+  assert.equal(E.mc({ ...p, paths: 4, seed: 0 }, true).k, 2);
 });
 
 test('dividend-adjusted put-call parity at negative and positive rates', () => {
@@ -120,6 +172,19 @@ test('multi-leg payoff signs and three pricing methods', () => {
   }
 });
 
+test('tree legs reproduce their package on both coarse CRR and manual lattices', () => {
+  for (const product of ['straddle', 'strangle', 'vertical', 'butterfly']) {
+    for (const opts of [{ steps: 1 }, { steps: 5, manual: true, up: 1.17, down: 0.92, side: -1 }]) {
+      const input = { ...p, product, ...opts };
+      const parts = E.treeLegs(input);
+      assert.deepEqual(parts.map(({ s, k, n }) => [s, k, n]), E.legs(input));
+      near(parts.reduce((sum, leg) => sum + leg.n * leg.price, 0), E.tree(input).price);
+    }
+  }
+  assert.throws(() => E.treeLegs({ ...p, product: 'barrier' }), /Unsupported/);
+  assert.throws(() => E.treeLegs({ ...p, product: 'vertical', american: true }), /Unsupported/);
+});
+
 test('delta-gamma neutralization uses both multipliers and position sign', () => {
   const book = E.bs(p),
     hedge = E.bs({ ...p, time: 0.5, strike: 100 });
@@ -129,6 +194,18 @@ test('delta-gamma neutralization uses both multipliers and position sign', () =>
     near(h.stock + h.lots * hedge.delta * 50 + h.delta, 0);
   }
 });
+
+test('hedging distinguishes an unavailable gamma from a zero gamma', () => {
+  const risk = E.treeRisk({ ...p, american: true, steps: 1 });
+  const hedge = E.bs(p);
+  const book = E.hedge(risk, 100, hedge, 100);
+  near(book.delta, risk.delta * 100);
+  for (const k of ['gamma', 'lots', 'stock']) assert.equal(book[k], null);
+  near(E.hedge({ ...risk, gamma: 0 }, 100, hedge, 100).lots, 0);
+  assert.throws(() => E.hedge(hedge, NaN, hedge, 100), /finite/);
+  assert.throws(() => E.hedge(hedge, 100, hedge, 0), /multiplier/);
+});
+
 test('shared simulation grid agrees with independent full repricing', () => {
   const spots = [82, 97, 118, 130];
   for (const product of ['asian', 'lookback', 'barrier']) {
@@ -139,5 +216,22 @@ test('shared simulation grid agrees with independent full repricing', () => {
       near(result.price, grid.means[i]);
       near(result.se, grid.errors[i]);
     });
+  }
+});
+
+test('scaled paths preserve exact initial barrier touches in both directions', () => {
+  // For both scenarios, spot * (barrier / spot) rounds to the untriggered side.
+  for (const [spot, barrier, direction, side] of [[75, 61.5, 'up', -1], [80, 84.8, 'down', 1]]) {
+    for (const paired of [true, false]) {
+      const input = { ...p, spot, strike: barrier, side, paths: 100, dates: 1, paired };
+      const vanilla = E.mc({ ...input, spot: barrier }, true);
+      assert.ok(vanilla.price > 0);
+      for (const kind of ['in', 'out']) {
+        const contract = { ...input, product: 'barrier', barrier, knock: direction + '-' + kind };
+        const grid = E.mc(contract, true, [barrier]);
+        near(grid.means[0], kind === 'in' ? vanilla.price : 0);
+        near(grid.errors[0], kind === 'in' ? vanilla.se : 0);
+      }
+    }
   }
 });

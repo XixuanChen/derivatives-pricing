@@ -13,6 +13,52 @@ from monte_carlo import simulate, path_payoff
 
 
 class PricingTests(unittest.TestCase):
+    def test_nonfinite_inputs(self):
+        for bad in (float("nan"), float("inf"), -float("inf")):
+            for model in (price, tree, simulate):
+                for name in ("spot", "strike", "time", "rate", "vol", "dividend"):
+                    with self.subTest(model=model.__name__, field=name, value=bad):
+                        with self.assertRaises(ValueError):
+                            model(**{name: bad})
+            with self.assertRaises(ValueError):
+                implied_volatility(bad)
+            with self.assertRaises(ValueError):
+                strategy([(bad, "call", 105)])
+            with self.assertRaises(ValueError):
+                hedge(price(), 100, price(), multiplier=bad)
+            with self.assertRaises(ValueError):
+                tree(factors=(bad, .9))
+            for knock in ("up-out", "up-in", "down-out", "down-in"):
+                with self.assertRaises(ValueError):
+                    simulate(product="barrier", barrier=bad, knock=knock, paths=4)
+                with self.assertRaises(ValueError):
+                    path_payoff([[100, 110]], 105, "call", "barrier", bad, knock)
+            with self.assertRaises(ValueError):
+                path_payoff([[100, bad, 110]], 105, "call", "barrier", 115)
+
+    def test_invalid_counts(self):
+        for bad in (True, 0, 4.5, float("nan"), float("inf")):
+            with self.assertRaises(ValueError):
+                tree(steps=bad)
+            with self.assertRaises(ValueError):
+                simulate(paths=bad, antithetic=False)
+            with self.assertRaises(ValueError):
+                simulate(paths=4, dates=bad)
+
+    def test_extreme_ranges(self):
+        with self.assertRaises(ValueError):
+            price(rate=-4000)
+        with self.assertRaises(ValueError):
+            price(spot=1e308, dividend=-20)
+        with self.assertRaises(ValueError):
+            tree(spot=200, steps=1500, factors=(1.6, .9))
+        with self.assertRaises(ValueError):
+            tree(steps=179, factors=(50, .001), keep_tree=True)
+        with self.assertRaises(ValueError):
+            simulate(paths=4, dates=1, rate=4000)
+        with self.assertRaises(ValueError):
+            simulate(paths=4, dates=1, rate=-4000, kind="put")
+
     def test_benchmark_and_iv(self):
         for kind, target in [("call", 2.14258032), ("put", 6.880408172)]:
             self.assertAlmostEqual(price(kind=kind)["price"], target, places=7)
@@ -57,6 +103,9 @@ class PricingTests(unittest.TestCase):
     def test_two_instrument_hedge(self):
         book = strategy([(1, "call", 105), (1, "put", 105)])
         option = price(time=.5, strike=100)
+        for invalid in (0, -1):
+            with self.assertRaises(ValueError):
+                hedge(book, -300, option, multiplier=invalid)
         h = hedge(book, -300, option)
         q = 100 * h["hedge_contracts"]
         self.assertAlmostEqual(q * option["gamma"] - 300 * book["gamma"], 0)

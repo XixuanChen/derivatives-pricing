@@ -4,22 +4,38 @@
 # Use a Cox–Ross–Rubinstein tree or enter a pair of per-step multipliers. The input rates are continuously compounded in decimal units. Dividend yield is continuous. Rows enumerate nodes from the highest stock price to the lowest.
 
 # %%
-from math import exp, sqrt
+from math import exp, isfinite, log, sqrt
+from numbers import Integral
 
 
 def tree(spot=100, strike=105, time=0.25, rate=0.01, vol=0.2, dividend=0.0,
          kind="call", steps=100, american=False, factors=None, keep_tree=False):
     """Return root value and hedge, with optional node-level details."""
-    if min(spot, strike, time) <= 0 or not isinstance(steps, int) or steps < 1:
-        raise ValueError("Use positive prices, time and integer step count.")
+    if not all(map(isfinite, (spot, strike, time, rate, dividend, vol))):
+        raise ValueError("Market inputs must be finite.")
+    if min(spot, strike, time) <= 0 or (factors is None and vol <= 0):
+        raise ValueError("Use positive prices, time and CRR volatility.")
+    if isinstance(steps, bool) or not isinstance(steps, Integral) or steps < 1:
+        raise ValueError("Use a positive integer step count.")
     if kind not in ("call", "put"):
         raise ValueError("Use call or put.")
+    steps = int(steps)
     dt = time / steps
     if factors is None:
-        up = exp(vol * sqrt(dt))
-        down = 1 / up
+        log_up = vol * sqrt(dt)
+        log_down = -log_up
     else:
         up, down = factors
+        if not (isfinite(up) and isfinite(down) and 0 < down < up):
+            raise ValueError("Use finite factors with 0 < down < up.")
+        log_up, log_down = log(up), log(down)
+    # Reserve headroom for the extreme nodes and the hedge arithmetic.
+    log_range = abs(log(spot)) + steps * max(abs(log_up), abs(log_down))
+    if max(log_range, abs(rate * time), abs(dividend * time), abs((rate - dividend) * dt)) > 600:
+        raise ValueError("Tree range too large. Reduce factors, steps or market inputs.")
+    if factors is None:
+        up = exp(log_up)
+        down = 1 / up
     growth = exp((rate - dividend) * dt)
     if not 0 < down < growth < up:
         raise ValueError("Require 0 < down < exp((rate - dividend) * dt) < up.")
@@ -33,7 +49,7 @@ def tree(spot=100, strike=105, time=0.25, rate=0.01, vol=0.2, dividend=0.0,
         new_values = []
         nodes = []
         for j in range(i + 1):
-            stock = spot * up**(i - j) * down**j
+            stock = spot * exp((i - j) * log_up + j * log_down)
             immediate = max(sign * (stock - strike), 0.0)
             continuation = delta = bond = None
             exercise = False
@@ -41,11 +57,15 @@ def tree(spot=100, strike=105, time=0.25, rate=0.01, vol=0.2, dividend=0.0,
             if i < steps:
                 high, low = values[j], values[j + 1]
                 continuation = discount * (prob * high + (1 - prob) * low)
+                if not isfinite(continuation):
+                    raise ValueError("Tree value overflow. Reduce the input range.")
                 value = max(immediate, continuation) if american else continuation
                 exercise = american and immediate > continuation + 1e-11
                 if keep_tree or i == 0:
                     delta = carry * (high - low) / (stock * (up - down))
                     bond = discount * (up * low - down * high) / (up - down)
+                    if not (isfinite(delta) and isfinite(bond)):
+                        raise ValueError("Tree hedge overflow. Reduce the input range.")
             new_values.append(value)
             if keep_tree or i == 0:
                 nodes.append(dict(stock=stock, value=value, intrinsic=immediate,
